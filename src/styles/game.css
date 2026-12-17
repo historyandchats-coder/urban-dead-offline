@@ -270,6 +270,24 @@
     gap: 4px;
   }
 
+  #speech-form[hidden] {
+    display: none;
+  }
+  #speech-input {
+    width: 220px;
+  }
+  #radio-form:not([hidden]) {
+    display: flex;
+    gap: 3px;
+    margin-top: 3px;
+  }
+  #radio-input {
+    flex: 1;
+  }
+  #radio-messages {
+    white-space: pre-line;
+  }
+
   /* Inventory Wrap */
   .inv-wrap {
     display: flex;

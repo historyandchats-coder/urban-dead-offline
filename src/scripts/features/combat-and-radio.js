@@ -27,23 +27,11 @@
         choices.push({v:String(i),label:it.name,chance:c});
       });
       const html='<div class="action-row" id="cade-attack-controls"><label>Attack barricades with </label><select id="cade-weapon">'+choices.map(x=>'<option value="'+x.v+'">'+x.label+' ('+Math.floor(x.chance/2)+'%)</option>').join('')+'</select> <button onclick="humanBarricadeAttack()">Attack barricades</button></div>';
-      box.insertAdjacentHTML('beforeend',html);
-    }
-    // Portable Radio is a receiver; installed Radio Transceivers are transmitters.
-    const radioEl=document.getElementById('radio-box');
-    if(radioEl&&!p.isZombie){
-      const hasReceiver=p.inventory.some(i=>i.name==='Radio');
-      const txHere=p.inside&&b.mod.transceiver&&powered(b);
-      const recent=(gameState.radioMessages||[]).filter(m=>Math.abs(m.freq-p.radioFreq)<0.005).slice(-5);
-      if(hasReceiver||txHere){
-        radioEl.innerHTML='<div>Radio frequency: <b>'+p.radioFreq.toFixed(2)+' MHz</b> <button onclick="tuneRadio()">Retune</button></div>'+
-          (hasReceiver?'<div><b>Received broadcasts:</b><br>'+(recent.length?recent.map(m=>'['+m.freq.toFixed(2)+'] '+esc2(m.text)).join('<br>'):'No messages on this frequency.')+'</div>':'<div class="grid-sub">No portable radio receiver carried.</div>')+
-          (txHere?'<div style="display:flex;gap:3px;margin-top:4px"><input id="radio-input" placeholder="Broadcast message" style="flex:1"><button onclick="broadcastRadio()">Transmit</button></div>':'');
-      }else radioEl.innerHTML='<span>No portable radio receiver.</span>';
+      appendAction(html);
     }
     // Installation is skill-free, but transmission requires a fueled generator.
     if(box&&p.inside&&!p.isZombie&&!b.mod.transceiver&&p.inventory.some(i=>i.name==='Radio Transceiver')&&!Array.from(box.querySelectorAll('button')).some(x=>x.textContent.includes('Install Radio Transceiver'))){
-      box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
+      appendAction('<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
     }
   };
   // Weapon hit percentages are computed as for ordinary attacks, then halved.
@@ -78,10 +66,6 @@
   if(!ITEMS_INFO.Radio)ITEMS_INFO.Radio={type:'radio_receiver',weight:2,desc:'Portable radio receiver.'};
   const prevUseBase=useItem;
   useItem=function(idx,target){const it=gameState.player.inventory[idx];if(it&&it.name==='Radio'){tuneRadio();return;}if(it&&it.name==='Radio Transceiver'){installRadioHere();return;}return prevUseBase(idx,target);};
-  tuneRadio=function(){
-    const val=parseFloat(prompt('Enter frequency (25.00 - 29.00 MHz):',gameState.player.radioFreq.toFixed(2)));
-    if(!Number.isNaN(val)&&val>=25&&val<=29){if(!spendAP(1))return;gameState.player.radioFreq=val;addLog('Portable radio retuned to '+val.toFixed(2)+' MHz.','radio');renderAll();}
-  };
   // Transceivers install without a skill, but only in a fueled building.
   installRadioHere=function(){
     const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Radio Transceiver');
@@ -89,18 +73,6 @@
     if(!powered(b)){addLog('A radio transceiver requires a fueled generator in this building.','sys');renderAll();return;}
     if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(i,1);addLog('You install the radio transceiver. It can now broadcast while this building has power.','radio');renderAll();
   };
-  broadcastRadio=function(){
-    const p=gameState.player,b=getBlockState(p.x,p.y),input=document.getElementById('radio-input');
-    if(!input||!input.value.trim())return;
-    if(!p.inside||!b.mod.transceiver||!powered(b)){addLog('Broadcasting requires an installed radio transceiver and a fueled generator in this building.','sys');renderAll();return;}
-    if(!spendAP(1))return;
-    gameState.radioMessages=gameState.radioMessages||[];
-    gameState.radioMessages.push({freq:p.radioFreq,text:input.value.trim().slice(0,250),tick:gameState.worldTick,sender:p.name});
-    if(gameState.radioMessages.length>100)gameState.radioMessages=gameState.radioMessages.slice(-100);
-    addLog('[Radio '+p.radioFreq.toFixed(2)+' MHz] You broadcast: "'+esc2(input.value.trim())+'"','radio');renderAll();
-  };
-  // Keep transmitters inert if power runs out; they remain installed for later use.
-  const oldInstall=installRadioHere;
   // NPC zombies should be threatening but not hit and infect on nearly every player turn.
   // Tuned in the base simulation above: 15% attack attempt and 8% infection chance per turn.
   renderAll();

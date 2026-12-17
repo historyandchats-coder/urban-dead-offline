@@ -107,7 +107,7 @@
     const p=player(),box=document.getElementById('actions-box');if(!box)return;
     box.querySelectorAll('[data-flare-action="1"]').forEach(e=>e.remove());
     if(!p.isZombie&&!p.inside&&p.inventory.some(i=>i.name==='Flare Gun')){
-      box.insertAdjacentHTML('beforeend','<div class="action-row" data-flare-action="1"><button type="button" onclick="fireFlareIntoSky()">Fire Flare into Sky (1 AP)</button></div>');
+      appendAction('<div class="action-row" data-flare-action="1"><button type="button" onclick="fireFlareIntoSky()">Fire Flare into Sky (1 AP)</button></div>');
     }
     const sig=gameState.lastFlareSignal,status=document.getElementById('status-box');
     if(sig&&status&&(gameState.worldTick||0)<=sig.expires){

@@ -1,9 +1,27 @@
-// RENDER ENGINE (EXACT CLASSIC URBAN DEAD / WORLDWIDE DEAD VISUALS)
+// Refresh the game panels. The communication forms are mounted in the HTML.
 function renderAll() {
   const p = gameState.player;
   const currBlock = getBlockState(p.x, p.y);
   const suburbName = getSuburbName(p.x, p.y);
+  const localNpcs = gameState.npcs.filter(npc =>
+    npc.x === p.x && npc.y === p.y && (npc.inside === p.inside || (p.inside && p.binocularsActive))
+  );
+  const locHumans = localNpcs.filter(npc => npc.faction === "human");
+  const locZeds = localNpcs.filter(npc => npc.faction === "zombie");
 
+  renderPlayerStatus(p);
+  renderCityGrid(p, suburbName);
+  renderSafehouse(p, currBlock);
+  renderLocation(p, currBlock, suburbName, locHumans, locZeds);
+  renderEventLog();
+  renderLocationActions(p, currBlock);
+  renderCombatActions(p, locHumans, locZeds);
+  renderInventory(p, locHumans, locZeds);
+  renderCommunications(p, currBlock);
+  saveMasterStore();
+}
+
+function renderPlayerStatus(p) {
   document.getElementById("nav-xp").textContent = p.xp;
   document.getElementById("nav-slot").textContent = gameState.slotLabel;
   document.getElementById("lbl-coords").textContent = "[" + p.x + ", " + p.y + "]";
@@ -15,7 +33,12 @@ function renderAll() {
 
   document.getElementById("btn-revive-me").style.display = (p.isZombie || p.hp < p.maxHp) ? "inline-block" : "none";
 
-  // 1. 3x3 City Grid (table.c)
+  document.getElementById("status-box").innerHTML = p.isZombie
+    ? `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a> and you are <b>dead</b>. You have <b>${p.ap}</b> Action Points remaining.`
+    : `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a>. You have <b>${p.hp}</b> Hit Points and <b>${p.xp}</b> Experience Points. You have <b>${p.ap}</b> Action Points remaining. ${p.infected ? '<span class="hl-warn">[INFECTED]</span>' : ''}`;
+}
+
+function renderCityGrid(p, suburbName) {
   document.getElementById("suburb-banner").textContent = suburbName;
   const gridBody = document.getElementById("city-grid-body");
   gridBody.innerHTML = "";
@@ -64,8 +87,9 @@ function renderAll() {
     }
     gridBody.appendChild(tr);
   }
+}
 
-  // 2. Safehouse Bar (.gthome)
+function renderSafehouse(p, currBlock) {
   const shBar = document.getElementById("safehouse-bar");
   if (p.safehouse) {
     const ddx = p.safehouse.x - p.x;
@@ -78,16 +102,9 @@ function renderAll() {
   } else {
     shBar.innerHTML = `No safehouse set. ${(p.inside && currBlock.info.enterable) ? '<button onclick="setSafehouseHere()" style="font-size:10px; padding:1px 4px;">Set here</button>' : ''}`;
   }
+}
 
-  // 3. Status Sentence (.gt)
-  document.getElementById("status-box").innerHTML = p.isZombie
-    ? `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a> and you are <b>dead</b>. You have <b>${p.ap}</b> Action Points remaining.`
-    : `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a>. You have <b>${p.hp}</b> Hit Points and <b>${p.xp}</b> Experience Points. You have <b>${p.ap}</b> Action Points remaining. ${p.infected ? '<span class="hl-warn">[INFECTED]</span>' : ''}`;
-
-  // 4. Right Pane Location Description (.gt)
-  const locHumans = gameState.npcs.filter(n => n.x === p.x && n.y === p.y && (n.inside === p.inside || (p.inside && p.binocularsActive)) && n.faction === "human");
-  const locZeds = gameState.npcs.filter(n => n.x === p.x && n.y === p.y && (n.inside === p.inside || (p.inside && p.binocularsActive)) && n.faction === "zombie");
-
+function renderLocation(p, currBlock, suburbName, locHumans, locZeds) {
   let descHtml = `You are ${p.inside ? "inside" : "standing outside"} <b>${currBlock.name}</b>${currBlock.cls === "building1" ? " [NT]" : ""} (${suburbName} [${p.x}, ${p.y}]). `;
   if (p.inside && BUILDING_FLAVOR[currBlock.cls]) {
     descHtml += BUILDING_FLAVOR[currBlock.cls] + " ";
@@ -118,14 +135,25 @@ function renderAll() {
       : `<br><br>A portable generator has been set up here, but it is out of fuel.`;
   }
   document.getElementById("desc-box").innerHTML = descHtml;
+}
 
-  // 5. Event Log (ul.ud-log)
-  document.getElementById("event-log").innerHTML = gameState.logs.map(l => {
-    const cls = l.type === "combat" ? "l-combat" : (l.type === "heal" ? "l-heal" : (l.type === "speech" ? "l-speech" : (l.type === "radio" ? "l-radio" : (l.type === "sys" ? "l-sys" : ""))));
-    return `<li class="${cls}">${l.text} <i class="ls">(Turn ${l.tick})</i></li>`;
+function renderEventLog() {
+  const filters = gameState.settings.logFilters ?? {};
+  const visibleLogs = gameState.logs.filter(({ text, type }) => {
+    if (filters.hideMove && /^(You move to|You step outside|You enter|You free-run|You climb out|Fast-traveled)/i.test(text)) return false;
+    if (filters.hideSearch && /^(Searching |You search |Automatically discarded)/i.test(text)) return false;
+    if (filters.hideCombat && type === "combat") return false;
+    if (filters.hideSpeech && (type === "speech" || type === "radio")) return false;
+    return !(filters.hideSys && type === "sys");
+  });
+  const entries = filters.onlyLast ? visibleLogs.slice(0, 1) : visibleLogs;
+  document.getElementById("event-log").innerHTML = entries.map(({ text, tick, type }) => {
+    const cls = ["combat", "heal", "speech", "radio", "sys"].includes(type) ? "l-" + type : "";
+    return `<li class="${cls}">${text} <i class="ls">(Turn ${tick})</i></li>`;
   }).join("");
+}
 
-  // 6. Possible Actions
+function renderLocationActions(p, currBlock) {
   let actHtml = `<div class="action-row">`;
   if (p.isZombie && p.prone) {
     let standCost = (hasSkill("ankle_grab") ? 1 : 10) + (p.headshot ? 5 : 0);
@@ -157,16 +185,23 @@ function renderAll() {
     }
   }
   actHtml += `</div>`;
+  document.getElementById("location-actions").innerHTML = actHtml;
+  document.getElementById("extra-actions").replaceChildren();
+}
 
-  if (!p.prone) {
-    actHtml += `
-      <div class="action-row">
-        <input type="text" id="speech-input" placeholder="${p.isZombie ? 'groan...' : 'speak...'}" style="width:220px;" onkeydown="if(event.key==='Enter') speakLocal()">
-        <button onclick="speakLocal()">Speak</button>
-      </div>
-    `;
-  }
+function appendAction(html) {
+  document.getElementById("extra-actions").insertAdjacentHTML("beforeend", html);
+}
 
+function renderJumpRecovery(message) {
+  document.getElementById("location-actions").innerHTML = '<p>' + message + '</p>';
+  document.getElementById("combat-actions").replaceChildren();
+  document.getElementById("extra-actions").replaceChildren();
+  appendAction('<div class="action-row"><button onclick="riseAfterJump()">Rise as a Zombie</button></div>');
+}
+
+function renderCombatActions(p, locHumans, locZeds) {
+  let actHtml = "";
   const targets = [...locZeds, ...locHumans];
   if (targets.length > 0 && !p.prone) {
     actHtml += `<div class="action-row">`;
@@ -193,62 +228,49 @@ function renderAll() {
     }
     actHtml += `</div>`;
   }
-  document.getElementById("actions-box").innerHTML = actHtml;
+  document.getElementById("combat-actions").innerHTML = actHtml;
+}
 
-  // 7. Inventory (Classic clickable buttons + target selector for FAK/Syringe + Drop selector)
+function renderInventory(p, locHumans, locZeds) {
   const invEl = document.getElementById("inv-box");
   if (p.inventory.length === 0) {
-    invEl.innerHTML = `<span>You are carrying nothing.</span>`;
-  } else {
-    let invHtml = p.inventory.map((it, idx) => {
-      const info = ITEMS_INFO[it.name] || {};
-      let label = it.name;
-      if (it.ammo !== undefined) {
-        const maxC = info.cap || it.ammo;
-        label += ` (${it.ammo}/${maxC})`;
-      }
-      if (it.name === "GPS Unit") {
-        label += ` [${p.x}, ${p.y}]`;
-      }
-      const usable = ["ammo", "heal", "revive", "utility", "generator", "fuel", "drink", "read"].includes(info.type);
-      if (it.name === "First Aid Kit" && !p.isZombie) {
-        let opts = `<option value="self">yourself</option>` + locHumans.map(h => `<option value="${h.id}">${h.name}</option>`).join("");
-        return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('fak-tgt-${idx}').value)">${label}</button> on <select id="fak-tgt-${idx}">${opts}</select></span>`;
-      }
-      if (it.name === "Revivification Syringe" && !p.isZombie) {
-        if (locZeds.length === 0) {
-          return `<button disabled title="No zombies available">${label}</button>`;
-        }
-        let zOpts = locZeds.map(z => `<option value="${z.id}">${z.name}</option>`).join("");
-        return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('syr-tgt-${idx}').value)">${label}</button> on <select id="syr-tgt-${idx}">${zOpts}</select></span>`;
-      }
-      if (usable && !p.isZombie) {
-        return `<button onclick="useItem(${idx})" title="${info.desc || ''}">${label}</button>`;
-      }
-      return `<button onclick="addLog('${it.name}: ${info.desc || ''}', 'sys'); renderAll();">${label}</button>`;
-    }).join(" ");
-
-    const dropOpts = `<option value="">-----</option>` + p.inventory.map((it, idx) => `<option value="${idx}">${it.name}${it.ammo !== undefined ? ' (' + it.ammo + ')' : ''}</option>`).join("");
-    invHtml += `<div style="width:100%; margin-top:6px;"><button onclick="dropSelectedItem()">Drop</button> <select id="drop-select">${dropOpts}</select> (0 AP)</div>`;
-    invEl.innerHTML = invHtml;
+    invEl.innerHTML = "<span>You are carrying nothing.</span>";
+    return;
   }
 
-  // 8. Radio Box
-  const hasRadio = p.inventory.some(i => i.name === "Radio Transceiver");
-  const radioEl = document.getElementById("radio-box");
-  if (hasRadio && !p.isZombie) {
-    radioEl.innerHTML = `
-      Radio: <b>${p.radioFreq.toFixed(2)} MHz</b> <button onclick="tuneRadio()" style="font-size:10px;">Retune</button>
-      <div style="display:flex; gap:3px; margin-top:3px;">
-        <input type="text" id="radio-input" placeholder="Broadcast..." style="flex:1;" onkeydown="if(event.key==='Enter') broadcastRadio()">
-        <button onclick="broadcastRadio()">Tx</button>
-      </div>
-    `;
-  } else {
-    radioEl.innerHTML = `<span>No radio transceiver equipped.</span>`;
-  }
+  const sortedEntries = p.inventory
+    .map((it, idx) => ({ it, idx }))
+    .sort((a, bItem) => a.it.name.localeCompare(bItem.it.name));
 
-  saveMasterStore();
+  let invHtml = sortedEntries.map(({ it, idx }) => {
+    const info = ITEMS_INFO[it.name] || {};
+    let label = it.name;
+    if (it.ammo !== undefined) {
+      const maxC = info.cap || it.ammo;
+      label += ` (${it.ammo}/${maxC})`;
+    }
+    if (it.name === 'GPS Unit') label += ` [${p.x}, ${p.y}]`;
+    const usable = ['ammo', 'heal', 'revive', 'utility', 'generator', 'fuel', 'drink', 'read'].includes(info.type);
+    if (it.name === 'First Aid Kit' && !p.isZombie) {
+      const opts = `<option value="self">yourself</option>` + locHumans.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join('');
+      return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('fak-tgt-${idx}').value)">${esc(label)}</button> on <select id="fak-tgt-${idx}">${opts}</select></span>`;
+    }
+    if (it.name === 'Revivification Syringe' && !p.isZombie) {
+      if (locZeds.length === 0) return `<button disabled title="No zombies available">${esc(label)}</button>`;
+      const zOpts = locZeds.map(z => `<option value="${z.id}">${esc(z.name)}</option>`).join('');
+      return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('syr-tgt-${idx}').value)">${esc(label)}</button> on <select id="syr-tgt-${idx}">${zOpts}</select></span>`;
+    }
+    if (usable && !p.isZombie) {
+      return `<button onclick="useItem(${idx})" title="${esc(info.desc || '')}">${esc(label)}</button>`;
+    }
+    return `<button onclick="addLog('${esc(it.name)}: ${esc(info.desc || '')}', 'sys'); renderAll();">${esc(label)}</button>`;
+  }).join(' ');
+
+  const dropOpts = `<option value="">-----</option>` + sortedEntries
+    .map(({ it, idx }) => `<option value="${idx}">${esc(it.name)}${it.ammo !== undefined ? ' (' + it.ammo + ')' : ''}</option>`)
+    .join('');
+  invHtml += `<div style="width:100%; margin-top:6px;"><button onclick="dropSelectedItem()">Drop</button> <select id="drop-select">${dropOpts}</select> (0 AP)</div>`;
+  invEl.innerHTML = invHtml;
 }
 
 function clearLog() {

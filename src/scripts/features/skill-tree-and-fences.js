@@ -74,17 +74,9 @@
     oldRender();
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');if(!box)return;
     const fenced=isWireSite(b)&&!b.mod.fenceCut, chained=!!(b.mod.chained&&!b.mod.securityCut);
-    if(!p.isZombie&&(fenced||chained)&&hasCutters(p))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="cutFenceHere()">Cut wire fence / chain (1 AP)</button></div>');
-    if(fenced||chained){const msg=fenced?'Sealed wire fence — '+(hasSkill('free_running')?'Free Running can bypass it; Wirecutters make access permanent.':'Wirecutters required.'):'Secured by chain and padlock — Wirecutters or Free Running required.';box.insertAdjacentHTML('beforeend','<div class="grid-sub">'+msg+'</div>');}
+    if(!p.isZombie&&(fenced||chained)&&hasCutters(p))appendAction('<div class="action-row"><button onclick="cutFenceHere()">Cut wire fence / chain (1 AP)</button></div>');
+    if(fenced||chained){const msg=fenced?'Sealed wire fence — '+(hasSkill('free_running')?'Free Running can bypass it; Wirecutters make access permanent.':'Wirecutters required.'):'Secured by chain and padlock — Wirecutters or Free Running required.';appendAction('<div class="grid-sub">'+msg+'</div>');}
     if(noZooDoor(b)){Array.from(box.querySelectorAll('button')).filter(x=>/doors/i.test(x.textContent)).forEach(x=>x.remove());}
-  };
-  // Restrict broadcast on 26.00–28.00 MHz to Radio Operation. Other frequencies
-  // remain available to characters without the skill.
-  const oldBroadcast=broadcastRadio;
-  broadcastRadio=function(){
-    const p=gameState.player;
-    if(p.radioFreq>=26&&p.radioFreq<=28&&!hasSkill('radio_op')){addLog('Radio Operation is required to broadcast on restricted frequencies (26.00–28.00 MHz).','sys');renderAll();return;}
-    return oldBroadcast();
   };
   // Ensure the Zoo lies in north Ketchelbank using the authentic block dataset:
   // coordinates [41..45,30..33], including Reptile House and Aquarium.

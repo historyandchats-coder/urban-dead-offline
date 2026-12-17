@@ -54,13 +54,13 @@
     // Remove stale duplicate controls before rebuilding the relevant actions.
     box.querySelectorAll('[data-final-action="jump"],[data-final-action="barricade"]').forEach(x=>x.remove());
     if(p.jumpPending&&p.prone&&!p.isZombie){
-      box.insertAdjacentHTML('beforeend','<div class="action-row" data-final-action="jump"><button type="button" onclick="riseAfterJump()">Rise as a Zombie</button></div>');
+      appendAction('<div class="action-row" data-final-action="jump"><button type="button" onclick="riseAfterJump()">Rise as a Zombie</button></div>');
     }else if(!p.isZombie&&!p.prone&&p.inside&&isJumpableNow(b)){
-      box.insertAdjacentHTML('beforeend','<div class="action-row" data-final-action="jump"><button type="button" onclick="window.jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
+      appendAction('<div class="action-row" data-final-action="jump"><button type="button" onclick="window.jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
     }
     if(!p.isZombie&&p.inside&&p.skills.includes('construction')){
       const already=Array.from(box.querySelectorAll('button')).some(x=>/barricade the building/i.test(x.textContent));
-      if(!already)box.insertAdjacentHTML('beforeend','<div class="action-row" data-final-action="barricade"><button type="button" onclick="window.barricadeBuilding()">Barricade the building (1 AP)</button></div>');
+      if(!already)appendAction('<div class="action-row" data-final-action="barricade"><button type="button" onclick="window.barricadeBuilding()">Barricade the building (1 AP)</button></div>');
     }
   };
   renderAll();

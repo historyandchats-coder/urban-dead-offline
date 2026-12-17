@@ -447,6 +447,164 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
     assert.deepEqual(game.exceptions, []);
   });
 
+  await t.test('automatic turns preserve speech and radio drafts, focus, and selection', async () => {
+    const result = await game.run(async () => {
+      const player = gameState.player;
+      Object.assign(player, { x: 43, y: 16, inside: true, isZombie: false, prone: false,
+        infected: false, ap: 50, skills: [], radioFreq: 27.45 });
+      gameState.npcs = [];
+      gameState.logs = [];
+      gameState.radioMessages = [];
+      gameState.worldTick = 240;
+      gameState.settings.autoTickInterval = 1000;
+      Object.assign(getBlockState(43, 16).mod, { generator: true, fuel: 2, lastFuelDay: 4, transceiver: true });
+      const field = id => document.getElementById(id + '-input');
+      const submit = id => field(id).parentElement.querySelector('button').click();
+      const waitForTurn = async () => {
+        const before = gameState.worldTick;
+        const deadline = performance.now() + 4000;
+        while (gameState.worldTick === before && performance.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        return gameState.worldTick - before;
+      };
+      const snapshot = (id, original, turns) => {
+        const input = field(id);
+        return { turns, sameInput: input === original, focused: document.activeElement === input,
+          selection: [input.selectionStart, input.selectionEnd, input.selectionDirection],
+          drafts: [field('speech').value, field('radio').value] };
+      };
+
+      let speechTurn, radioTurn;
+      try {
+        setOpt('autoTick', true);
+        const speech = field('speech');
+        const radio = field('radio');
+        speech.value = 'Meet at <the clinic>';
+        radio.value = 'Bring a fuel can';
+        speech.focus();
+        speech.setSelectionRange(1, 5, 'backward');
+        speechTurn = snapshot('speech', speech, await waitForTurn());
+
+        field('radio').focus();
+        field('radio').setSelectionRange(2, 6, 'forward');
+        radioTurn = snapshot('radio', radio, await waitForTurn());
+      } finally {
+        setOpt('autoTick', false);
+      }
+
+      const sentBeforeSubmit = [gameState.logs.filter(log => log.type === 'speech').length,
+        gameState.radioMessages.length];
+      const draftsAfterTimer = [field('speech').value, field('radio').value];
+      submit('radio');
+      const restrictedDraft = field('radio').value;
+      const restrictedMessages = gameState.radioMessages.length;
+      player.skills.push('radio_op');
+      submit('radio');
+      const draftsAfterBroadcast = [field('speech').value, field('radio').value];
+      field('radio').value = 'Another radio draft';
+      submit('speech');
+      return { speechTurn, radioTurn, sentBeforeSubmit, draftsAfterTimer, restrictedDraft, restrictedMessages,
+        draftsAfterBroadcast, draftsAfterSpeech: [field('speech').value, field('radio').value],
+        sentRadio: gameState.radioMessages.map(message => message.message),
+        speechText: document.querySelector('#event-log .l-speech')?.textContent };
+    });
+    const drafts = ['Meet at <the clinic>', 'Bring a fuel can'];
+    assert.deepEqual(result.speechTurn, {
+      turns: 1, sameInput: true, focused: true, selection: [1, 5, 'backward'], drafts
+    });
+    assert.deepEqual(result.radioTurn, {
+      turns: 1, sameInput: true, focused: true, selection: [2, 6, 'forward'], drafts
+    });
+    assert.deepEqual(result.sentBeforeSubmit, [0, 0]);
+    assert.deepEqual(result.draftsAfterTimer, drafts);
+    assert.equal(result.restrictedDraft, drafts[1]);
+    assert.equal(result.restrictedMessages, 0);
+    assert.deepEqual(result.draftsAfterBroadcast, [drafts[0], '']);
+    assert.deepEqual(result.draftsAfterSpeech, ['', 'Another radio draft']);
+    assert.deepEqual(result.sentRadio, [drafts[1]]);
+    assert.match(result.speechText, /Meet at <the clinic>/);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('radio drafts survive a power loss and stay with their character', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      player.inventory = [{ name: 'Fuel Can' }, { name: 'Radio' }];
+      gameState.worldTick = 249;
+      const generator = getBlockState(player.x, player.y).mod;
+      Object.assign(generator, { generator: true, fuel: 1, lastFuelDay: 0, transceiver: true });
+      renderAll();
+      const radio = document.getElementById('radio-input');
+      const speech = document.getElementById('speech-input');
+      radio.value = 'Radio draft for this character';
+      speech.value = 'Speech draft for this character';
+      document.querySelector('button[onclick="advanceWorldTurn(1)"]').click();
+      const duringOutage = [generator.fuel, radio.form.hidden, radio.value];
+      document.querySelector('button[onclick="refuelGeneratorHere()"]').click();
+      const afterRefuel = [generator.fuel, radio.form.hidden, radio.value];
+
+      const firstId = masterStore.activeSlotId;
+      masterStore.slots['draft-test-slot'] = structuredClone(gameState);
+      masterStore.slots['draft-test-slot'].player.name = 'Another Character';
+      switchSaveSlot('draft-test-slot');
+      const otherDrafts = [speech.value, radio.value];
+      speech.value = 'Another character speech';
+      radio.value = 'Another character radio';
+      switchSaveSlot(firstId);
+      const restored = [speech.value, radio.value];
+      const storageContainsDraft = localStorage.getItem(MASTER_STORAGE_KEY).includes('draft for this character');
+
+      Object.assign(player, { prone: true, jumpPending: true, inside: false });
+      renderAll();
+      const hiddenSpeech = [speech.isConnected, speech.form.hidden, speech.value];
+      Object.assign(player, { prone: false, jumpPending: false, inside: true });
+      generator.transceiver = false;
+      gameState.radioMessages = [
+        { freq: player.radioFreq, text: 'Older message' },
+        { freq: player.radioFreq, message: 'Current message' },
+        { freq: 25, message: 'Other frequency' }
+      ];
+      renderAll();
+      const received = document.getElementById('radio-messages').textContent;
+      return { duringOutage, afterRefuel, otherDrafts, restored, storageContainsDraft, hiddenSpeech, received };
+    });
+    assert.deepEqual(result.duringOutage, [0, true, 'Radio draft for this character']);
+    assert.deepEqual(result.afterRefuel, [5, false, 'Radio draft for this character']);
+    assert.deepEqual(result.otherDrafts, ['', '']);
+    assert.deepEqual(result.restored, ['Speech draft for this character', 'Radio draft for this character']);
+    assert.equal(result.storageContainsDraft, false);
+    assert.deepEqual(result.hiddenSpeech, [true, true, 'Speech draft for this character']);
+    assert.match(result.received, /Older message/);
+    assert.match(result.received, /Current message/);
+    assert.doesNotMatch(result.received, /Other frequency/);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('the inventory and log panels keep their ordering and filters', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      player.inventory = [{ name: 'Toolbox' }, { name: 'First Aid Kit' }];
+      gameState.logs = [
+        { text: 'Hidden radio message', type: 'radio', tick: 5 },
+        { text: 'Combat event', type: 'combat', tick: 4 },
+        { text: 'Older system event', type: 'sys', tick: 3 }
+      ];
+      gameState.settings.logFilters = { hideSpeech: true, onlyLast: true };
+      renderAll();
+      const visibleLog = Array.from(document.querySelectorAll('#event-log li')).map(li => li.textContent);
+      const dropList = document.getElementById('drop-select');
+      const sortedOptions = Array.from(dropList.options).slice(1).map(option => [option.text, option.value]);
+      dropList.value = '1';
+      document.querySelector('#inv-box button[onclick="dropSelectedItem()"]').click();
+      return { visibleLog, sortedOptions, remainingInventory: player.inventory.map(item => item.name) };
+    });
+    assert.deepEqual(result.visibleLog, ['Combat event (Turn 4)']);
+    assert.deepEqual(result.sortedOptions, [['First Aid Kit', '1'], ['Toolbox', '0']]);
+    assert.deepEqual(result.remainingInventory, ['Toolbox']);
+    assert.deepEqual(game.exceptions, []);
+  });
+
   await t.test('save slots from the pre-split download still load, switch, and save', async () => {
     await game.run(saved => {
       // Write the fixture under the key used by the previous downloadable HTML.

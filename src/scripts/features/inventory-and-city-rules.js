@@ -354,72 +354,10 @@
         const opts = Object.entries(MALL_STORES)
           .map(([k, info]) => `<option value="${k}" ${k === curStore ? 'selected' : ''}>${esc(info.label)}</option>`)
           .join('');
-        box.insertAdjacentHTML('beforeend',
-          `<div class="action-row" data-mall-store="1"><label>Mall store to search: </label>` +
+        appendAction(`<div class="action-row" data-mall-store="1"><label>Mall store to search: </label>` +
           `<select onchange="gameState.player.selectedMallStore=this.value;saveMasterStore();">${opts}</select></div>`
         );
       }
-    }
-
-    const invEl = document.getElementById('inv-box');
-    if (invEl && p.inventory.length > 0) {
-      const locHumans = gameState.npcs.filter(n => n.x === p.x && n.y === p.y && (n.inside === p.inside || (p.inside && p.binocularsActive)) && n.faction === 'human');
-      const locZeds = gameState.npcs.filter(n => n.x === p.x && n.y === p.y && (n.inside === p.inside || (p.inside && p.binocularsActive)) && n.faction === 'zombie');
-
-      const sortedEntries = p.inventory
-        .map((it, idx) => ({ it, idx }))
-        .sort((a, bItem) => a.it.name.localeCompare(bItem.it.name));
-
-      let invHtml = sortedEntries.map(({ it, idx }) => {
-        const info = ITEMS_INFO[it.name] || {};
-        let label = it.name;
-        if (it.ammo !== undefined) {
-          const maxC = info.cap || it.ammo;
-          label += ` (${it.ammo}/${maxC})`;
-        }
-        if (it.name === 'GPS Unit') label += ` [${p.x}, ${p.y}]`;
-        const usable = ['ammo', 'heal', 'revive', 'utility', 'generator', 'fuel', 'drink', 'read'].includes(info.type);
-        if (it.name === 'First Aid Kit' && !p.isZombie) {
-          const opts = `<option value="self">yourself</option>` + locHumans.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join('');
-          return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('fak-tgt-${idx}').value)">${esc(label)}</button> on <select id="fak-tgt-${idx}">${opts}</select></span>`;
-        }
-        if (it.name === 'Revivification Syringe' && !p.isZombie) {
-          if (locZeds.length === 0) return `<button disabled title="No zombies available">${esc(label)}</button>`;
-          const zOpts = locZeds.map(z => `<option value="${z.id}">${esc(z.name)}</option>`).join('');
-          return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('syr-tgt-${idx}').value)">${esc(label)}</button> on <select id="syr-tgt-${idx}">${zOpts}</select></span>`;
-        }
-        if (usable && !p.isZombie) {
-          return `<button onclick="useItem(${idx})" title="${esc(info.desc || '')}">${esc(label)}</button>`;
-        }
-        return `<button onclick="addLog('${esc(it.name)}: ${esc(info.desc || '')}', 'sys'); renderAll();">${esc(label)}</button>`;
-      }).join(' ');
-
-      const dropOpts = `<option value="">-----</option>` + sortedEntries
-        .map(({ it, idx }) => `<option value="${idx}">${esc(it.name)}${it.ammo !== undefined ? ' (' + it.ammo + ')' : ''}</option>`)
-        .join('');
-      invHtml += `<div style="width:100%; margin-top:6px;"><button onclick="dropSelectedItem()">Drop</button> <select id="drop-select">${dropOpts}</select> (0 AP)</div>`;
-      invEl.innerHTML = invHtml;
-    }
-
-    const logEl = document.getElementById('event-log');
-    if (logEl) {
-      const lf = gameState.settings.logFilters || {};
-      let visibleLogs = (gameState.logs || []).filter(l => {
-        const t = String(l.text || '');
-        if (lf.hideMove && /^(You move to|You step outside|You enter|You free-run|You climb out|Fast-traveled)/i.test(t)) return false;
-        if (lf.hideSearch && /^(Searching |You search |Automatically discarded)/i.test(t)) return false;
-        if (lf.hideCombat && l.type === 'combat') return false;
-        if (lf.hideSpeech && (l.type === 'speech' || l.type === 'radio')) return false;
-        if (lf.hideSys && l.type === 'sys') return false;
-        return true;
-      });
-      if (lf.onlyLast && visibleLogs.length > 0) {
-        visibleLogs = [visibleLogs[0]];
-      }
-      logEl.innerHTML = visibleLogs.map(l => {
-        const cls = l.type === 'combat' ? 'l-combat' : (l.type === 'heal' ? 'l-heal' : (l.type === 'speech' ? 'l-speech' : (l.type === 'radio' ? 'l-radio' : (l.type === 'sys' ? 'l-sys' : ''))));
-        return `<li class="${cls}">${l.text} <i class="ls">(Turn ${l.tick})</i></li>`;
-      }).join('');
     }
 
     saveMasterStore();

@@ -51,7 +51,22 @@
           <div style="margin-top:5px;">
             Coords: <b id="lbl-coords">[43, 16]</b> | Turn: <b id="lbl-tick">1</b>
           </div>
-          <div id="radio-box" style="margin-top:6px; padding-top:5px; border-top:1px solid #565;"></div>
+          <div id="radio-box" style="margin-top:6px; padding-top:5px; border-top:1px solid #565;">
+            <span id="radio-unavailable"></span>
+            <div id="radio-details" hidden>
+              <span id="radio-label">Radio:</span> <b id="radio-frequency"></b>
+              <button type="button" id="radio-retune" onclick="tuneRadio()">Retune</button>
+            </div>
+            <div id="radio-received" hidden>
+              <b>Received broadcasts:</b>
+              <div id="radio-messages"></div>
+            </div>
+            <div id="radio-unpowered" hidden><small>Install and fuel a generator here to broadcast.</small></div>
+            <form id="radio-form" hidden onsubmit="event.preventDefault(); broadcastRadio()">
+              <input type="text" id="radio-input" placeholder="Broadcast..." aria-label="Radio broadcast">
+              <button type="submit">Tx</button>
+            </form>
+          </div>
         </div>
       </td>
 
@@ -63,7 +78,15 @@
         <ul class="ud-log" id="event-log"></ul>
 
         <p style="margin:8px 0 4px 0;"><b>Possible actions:</b></p>
-        <div id="actions-box"></div>
+        <div id="actions-box">
+          <div id="location-actions"></div>
+          <form id="speech-form" class="action-row" hidden onsubmit="event.preventDefault(); speakLocal()">
+            <input type="text" id="speech-input" placeholder="speak..." aria-label="Local speech">
+            <button type="submit">Speak</button>
+          </form>
+          <div id="combat-actions"></div>
+          <div id="extra-actions"></div>
+        </div>
 
         <p style="margin:12px 0 4px 0;"><b>Inventory (click to use):</b></p>
         <p style="margin:0 0 4px 0; font-size:12px;" id="enc-line">You are 0% encumbered.</p>
@@ -192,6 +215,7 @@
 <script src="scripts/player-actions.js"></script>
 <script src="scripts/world-turns.js"></script>
 <script src="scripts/sandbox-actions.js"></script>
+<script src="scripts/communications.js"></script>
 <script src="scripts/interface.js"></script>
 <script src="scripts/features/save-slots.js"></script>
 <script src="scripts/features/building-visibility.js"></script>

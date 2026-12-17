@@ -209,9 +209,6 @@
     else{b.mod.transceiver=false;addLog('You tear apart the installed radio transceiver.','combat');}
     gainXP(5);advanceWorldTurn(1, "action");
   };
-  // Installed transceivers remain usable after leaving inventory.
-  const baseBroadcast=broadcastRadio;
-  broadcastRadio=function(){const p=gameState.player,b=getBlockState(p.x,p.y),input=document.getElementById('radio-input');if(!input||!input.value.trim())return;if(!hasSkill('radio_op')){addLog('You need Radio Operation to broadcast.','sys');renderAll();return;}if(!(p.inventory.some(i=>i.name==='Radio Transceiver')||b.mod.transceiver)){addLog('You need an installed or carried radio transceiver.','sys');renderAll();return;}if(!spendAP(1))return;addLog('[Radio '+p.radioFreq.toFixed(2)+' MHz] You broadcast: "'+input.value.trim()+'"','radio');input.value='';renderAll();};
   // Add visible equipment actions to the existing action panel.
   const baseRenderActions=renderAll;
   renderAll=function(){
@@ -221,10 +218,9 @@
       if(b.mod.generator&&p.inventory.some(i=>i.name==='Fuel Can'))extra+='<button onclick="refuelGeneratorHere()">Refuel Generator</button>';
       if(!b.mod.transceiver&&p.inventory.some(i=>i.name==='Radio Transceiver'))extra+='<button onclick="installRadioHere()">Install Radio Transceiver</button>';
       if(b.mod.transceiver)extra+='<span class="hl-good">Radio transceiver installed</span>';
-      if(extra)box.insertAdjacentHTML('beforeend','<div class="action-row">'+extra+'</div>');
+      if(extra)appendAction('<div class="action-row">'+extra+'</div>');
     }
-    const radioEl=document.getElementById('radio-box');if(radioEl&&!p.isZombie&&(p.inventory.some(i=>i.name==='Radio Transceiver')||b.mod.transceiver)){radioEl.innerHTML='Radio: <b>'+p.radioFreq.toFixed(2)+' MHz</b> <button onclick="tuneRadio()">Retune</button><div style="display:flex;gap:3px;margin-top:3px"><input type="text" id="radio-input" placeholder="Broadcast..." style="flex:1" onkeydown="if(event.key===\'Enter\')broadcastRadio()"><button onclick="broadcastRadio()">Tx</button></div>';}
-    if(p.inside&&p.isZombie){let extra='';if(b.mod.generator)extra+='<button onclick="attackInstalledEquipment(\'generator\')">Smash Generator</button>';if(b.mod.transceiver)extra+='<button onclick="attackInstalledEquipment(\'radio\')">Smash Radio Transceiver</button>';if(extra)box.insertAdjacentHTML('beforeend','<div class="action-row">'+extra+'</div>');}
+    if(p.inside&&p.isZombie){let extra='';if(b.mod.generator)extra+='<button onclick="attackInstalledEquipment(\'generator\')">Smash Generator</button>';if(b.mod.transceiver)extra+='<button onclick="attackInstalledEquipment(\'radio\')">Smash Radio Transceiver</button>';if(extra)appendAction('<div class="action-row">'+extra+'</div>');}
     saveMasterStore();
   };
   installGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Portable Generator');if(!p.inside||i<0||b.mod.generator)return;if(!spendAP(1))return;b.mod.generator=true;b.mod.fuel=5;b.mod.lastFuelDay=worldDay();p.inventory.splice(i,1);gainXP(5);addLog('You install a generator with five days of fuel.','heal');renderAll();};

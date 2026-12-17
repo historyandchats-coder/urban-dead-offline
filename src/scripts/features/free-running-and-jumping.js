@@ -75,9 +75,9 @@
   renderAll=function(){
     priorRender();
     const pl=gameState.player,box=document.getElementById('actions-box');if(!box)return;
-    if(pl.jumpPending&&pl.prone&&!pl.isZombie){box.innerHTML='<p>Your body lies prone after the fall.</p><div class="action-row"><button onclick="riseAfterJump()">Rise as a Zombie</button></div>';return;}
+    if(pl.jumpPending&&pl.prone&&!pl.isZombie){renderJumpRecovery('Your body lies prone after the fall.');return;}
     const b=getBlockState(pl.x,pl.y);
-    if(!pl.isZombie&&!pl.prone&&pl.inside&&jumpable(b))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
+    if(!pl.isZombie&&!pl.prone&&pl.inside&&jumpable(b))appendAction('<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
   };
   // Remove every occupant/count from other map blocks while indoors. In the current
   // block, outside occupants remain hidden unless binoculars are actively used.

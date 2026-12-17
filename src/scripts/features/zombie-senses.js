@@ -37,10 +37,10 @@
   const baseRender=renderAll;
   renderAll=function(){
     baseRender();const pl=gameState.player,box=document.getElementById('actions-box');if(!box||!pl.isZombie)return;
-    if(hasSkill('scent_death'))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="scentDeathSurvey()">Scent Death Survey (1 AP)</button></div>');
-    if(hasSkill('scent_trail'))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="scentTrailSurvey()">Sense Scent Trail (1 AP)</button></div>');
-    if(hasSkill('feeding_groan')&&gameState.npcs.some(n=>n.faction==='human'&&!n.prone&&n.x===pl.x&&n.y===pl.y))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="useFeedingGroan()">Feeding Groan (1 AP)</button></div>');
-    if(hasSkill('bellow'))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="useBellow()">Bellow (1 AP)</button></div>');
+    if(hasSkill('scent_death'))appendAction('<div class="action-row"><button onclick="scentDeathSurvey()">Scent Death Survey (1 AP)</button></div>');
+    if(hasSkill('scent_trail'))appendAction('<div class="action-row"><button onclick="scentTrailSurvey()">Sense Scent Trail (1 AP)</button></div>');
+    if(hasSkill('feeding_groan')&&gameState.npcs.some(n=>n.faction==='human'&&!n.prone&&n.x===pl.x&&n.y===pl.y))appendAction('<div class="action-row"><button onclick="useFeedingGroan()">Feeding Groan (1 AP)</button></div>');
+    if(hasSkill('bellow'))appendAction('<div class="action-row"><button onclick="useBellow()">Bellow (1 AP)</button></div>');
   };
   renderAll();
 })();

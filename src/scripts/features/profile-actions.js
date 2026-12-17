@@ -70,8 +70,8 @@
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(!box)return;
     if(b.cls==='park0'&&b.mod.christmasTree&&!b.mod.christmasTreeTaken){
-      if(!p.isZombie&&p.inventory.some(i=>i.name==='Fire Axe'))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="fellChristmasTree()">Fell Christmas Tree (1 AP)</button></div>');
-      else box.insertAdjacentHTML('beforeend','<p>You have found a Christmas Tree here. A Fire Axe is required to fell it.</p>');
+      if(!p.isZombie&&p.inventory.some(i=>i.name==='Fire Axe'))appendAction('<div class="action-row"><button onclick="fellChristmasTree()">Fell Christmas Tree (1 AP)</button></div>');
+      else appendAction('<p>You have found a Christmas Tree here. A Fire Axe is required to fell it.</p>');
     }
   };
   window.fellChristmasTree=function(){

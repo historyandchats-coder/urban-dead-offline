@@ -46,20 +46,6 @@
     if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(i,1);gainXP(2);
     addLog('You install the radio transceiver. A fueled generator is required to broadcast.','radio');renderAll();
   };
-  window.broadcastRadio=function(){
-    const p=player(),b=getBlockState(p.x,p.y),input=document.getElementById('radio-input');
-    if(!input||!input.value.trim())return;
-    if(!p.inside||!b.mod.transceiver||!b.mod.generator||!(b.mod.fuel>0)){
-      addLog('Broadcasting requires you to be inside a building with an installed transceiver and a fueled generator.','sys');renderAll();return;
-    }
-    if(!hasSkill('radio_op')&&p.radioFreq>=26&&p.radioFreq<=28){addLog('You need Radio Operation to broadcast on restricted frequencies (26.00–28.00 MHz).','sys');renderAll();return;}
-    if(!spendAP(1))return;
-    const msg=input.value.trim().slice(0,240);gameState.radioMessages=gameState.radioMessages||[];
-    gameState.radioMessages.push({freq:p.radioFreq,message:msg,x:p.x,y:p.y,tick:gameState.worldTick,sender:p.name});
-    if(gameState.radioMessages.length>100)gameState.radioMessages=gameState.radioMessages.slice(-100);
-    addLog('[Radio '+p.radioFreq.toFixed(2)+' MHz] You broadcast: "'+escFinal(msg)+'"','radio');renderAll();
-  };
-
   // Per-character list of item names to discard automatically when found.
   window.setAutoDiscard=function(name,checked){
     const p=player();p.autoDiscardItems=Array.isArray(p.autoDiscardItems)?p.autoDiscardItems:[];
@@ -102,19 +88,19 @@
     // Remove stale jump buttons then expose the correct action only while inside.
     box.querySelectorAll('button').forEach(btn=>{if(/Jump from Building/i.test(btn.textContent))btn.remove();});
     if(p.jumpPending&&p.prone&&!p.isZombie){
-      box.innerHTML='<p>Your body lies prone after the fall. You may choose to rise as a zombie.</p><div class="action-row"><button onclick="riseAfterJump()">Rise as a Zombie</button></div>';
+      renderJumpRecovery('Your body lies prone after the fall. You may choose to rise as a zombie.');
       return;
     }
     if(!p.isZombie&&!p.prone&&p.inside&&isJumpBuilding(b)){
-      box.insertAdjacentHTML('beforeend','<div class="action-row"><button type="button" onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
+      appendAction('<div class="action-row"><button type="button" onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
     }
     // Ensure installation controls only appear indoors, and preserve them if an older
     // renderer omitted them. No fuel/power check is used for either installation.
     if(p.inside&&!p.isZombie){
       if(!b.mod.generator&&p.inventory.some(i=>i.name==='Portable Generator')&&!Array.from(box.querySelectorAll('button')).some(x=>/Install Generator/.test(x.textContent)))
-        box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="installGeneratorHere()">Install Generator</button></div>');
+        appendAction('<div class="action-row"><button onclick="installGeneratorHere()">Install Generator</button></div>');
       if(!b.mod.transceiver&&p.inventory.some(i=>i.name==='Radio Transceiver')&&!Array.from(box.querySelectorAll('button')).some(x=>/Install Radio Transceiver/.test(x.textContent)))
-        box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
+        appendAction('<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
     }else{
       box.querySelectorAll('button').forEach(btn=>{if(/Install (?:Generator|Radio Transceiver)/.test(btn.textContent))btn.remove();});
     }
@@ -123,17 +109,7 @@
       const names=Object.keys(ITEMS_INFO||{}).filter(n=>n!=='Christmas Tree').sort();
       const selected=new Set(Array.isArray(p.autoDiscardItems)?p.autoDiscardItems:[]);
       const html='<details id="auto-discard-panel" class="action-row"><summary>Automatic discard when searching</summary><small>Items selected here will be discarded immediately when found.</small><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;margin-top:5px">'+names.map(n=>'<label style="font-weight:normal"><input type="checkbox" '+(selected.has(n)?'checked':'')+' onchange="setAutoDiscard(\''+escFinal(n)+'\',this.checked)"> '+escFinal(n)+'</label>').join('')+'</div></details>';
-      box.insertAdjacentHTML('beforeend',html);
-    }
-    // Radio broadcasting controls only make sense when installed and powered.
-    const radio=document.getElementById('radio-box');
-    if(radio&&!p.isZombie){
-      if(p.inside&&b.mod.transceiver){
-        const powered=!!(b.mod.generator&&b.mod.fuel>0);
-        radio.innerHTML='Radio: <b>'+Number(p.radioFreq||26).toFixed(2)+' MHz</b>'+
-          (p.inventory.some(i=>i.name==='Radio')? ' <button onclick="tuneRadio()">Retune</button>':'')+
-          (powered?'<div style="display:flex;gap:3px;margin-top:3px"><input type="text" id="radio-input" placeholder="Broadcast..." style="flex:1" onkeydown="if(event.key===\'Enter\')broadcastRadio()"><button onclick="broadcastRadio()">Tx</button></div>':'<div><small>Install and fuel a generator here to broadcast.</small></div>');
-      }else if(!p.inside){radio.innerHTML='';}
+      appendAction(html);
     }
   };
   renderAll();

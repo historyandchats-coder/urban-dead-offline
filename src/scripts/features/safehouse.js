@@ -20,7 +20,7 @@
   const baseRender=renderAll;
   renderAll=function(){
     baseRender();const pl=gameState.player,box=document.getElementById('actions-box'),sh=pl.safehouse;
-    if(box&&hasSkill('scout_safehouse')&&pl.inside&&sh&&pl.x===sh.x&&pl.y===sh.y&&!sh.scouted){box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="scoutSafehouse()">Scout Safehouse (30 AP)</button></div>');}
+    if(box&&hasSkill('scout_safehouse')&&pl.inside&&sh&&pl.x===sh.x&&pl.y===sh.y&&!sh.scouted){appendAction('<div class="action-row"><button onclick="scoutSafehouse()">Scout Safehouse (30 AP)</button></div>');}
   };
   const baseKill=killPlayer;
   killPlayer=function(reason){if(gameState.player.safehouse)gameState.player.safehouse.scouted=false;return baseKill(reason);};

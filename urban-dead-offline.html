@@ -278,6 +278,24 @@
     gap: 4px;
   }
 
+  #speech-form[hidden] {
+    display: none;
+  }
+  #speech-input {
+    width: 220px;
+  }
+  #radio-form:not([hidden]) {
+    display: flex;
+    gap: 3px;
+    margin-top: 3px;
+  }
+  #radio-input {
+    flex: 1;
+  }
+  #radio-messages {
+    white-space: pre-line;
+  }
+
   /* Inventory Wrap */
   .inv-wrap {
     display: flex;
@@ -482,7 +500,22 @@
           <div style="margin-top:5px;">
             Coords: <b id="lbl-coords">[43, 16]</b> | Turn: <b id="lbl-tick">1</b>
           </div>
-          <div id="radio-box" style="margin-top:6px; padding-top:5px; border-top:1px solid #565;"></div>
+          <div id="radio-box" style="margin-top:6px; padding-top:5px; border-top:1px solid #565;">
+            <span id="radio-unavailable"></span>
+            <div id="radio-details" hidden>
+              <span id="radio-label">Radio:</span> <b id="radio-frequency"></b>
+              <button type="button" id="radio-retune" onclick="tuneRadio()">Retune</button>
+            </div>
+            <div id="radio-received" hidden>
+              <b>Received broadcasts:</b>
+              <div id="radio-messages"></div>
+            </div>
+            <div id="radio-unpowered" hidden><small>Install and fuel a generator here to broadcast.</small></div>
+            <form id="radio-form" hidden onsubmit="event.preventDefault(); broadcastRadio()">
+              <input type="text" id="radio-input" placeholder="Broadcast..." aria-label="Radio broadcast">
+              <button type="submit">Tx</button>
+            </form>
+          </div>
         </div>
       </td>
 
@@ -494,7 +527,15 @@
         <ul class="ud-log" id="event-log"></ul>
 
         <p style="margin:8px 0 4px 0;"><b>Possible actions:</b></p>
-        <div id="actions-box"></div>
+        <div id="actions-box">
+          <div id="location-actions"></div>
+          <form id="speech-form" class="action-row" hidden onsubmit="event.preventDefault(); speakLocal()">
+            <input type="text" id="speech-input" placeholder="speak..." aria-label="Local speech">
+            <button type="submit">Speak</button>
+          </form>
+          <div id="combat-actions"></div>
+          <div id="extra-actions"></div>
+        </div>
 
         <p style="margin:12px 0 4px 0;"><b>Inventory (click to use):</b></p>
         <p style="margin:0 0 4px 0; font-size:12px;" id="enc-line">You are 0% encumbered.</p>
@@ -1602,9 +1643,9 @@ function dropSelectedItem() {
 
 function speakLocal() {
   const input = document.getElementById("speech-input");
-  if (!input || !input.value.trim()) return;
-  const text = input.value.trim();
   const p = gameState.player;
+  const text = input.value.trim();
+  if (p.prone || !text) return;
   if (p.isZombie && !hasSkill("death_rattle")) {
     addLog("You groan incoherently. (Unlock Death Rattle to speak as a zombie.)", "sys");
     input.value = "";
@@ -1613,7 +1654,7 @@ function speakLocal() {
   }
   if (!spendAP(1)) return;
   const formatted = p.isZombie ? text.replace(/[^abghmnrz!? ]/gi, "r") : text;
-  addLog("You say \"" + formatted + "\"", "speech");
+  addLog("You say \"" + esc(formatted) + "\"", "speech");
   input.value = "";
 
   const nearbyHumans = gameState.npcs.filter(n => n.faction === "human" && n.x === p.x && n.y === p.y && n.inside === p.inside);
@@ -1631,14 +1672,30 @@ function speakLocal() {
 }
 
 function broadcastRadio() {
+  const p = gameState.player;
   const input = document.getElementById("radio-input");
-  if (!input || !input.value.trim()) return;
-  if (!hasSkill("radio_op")) {
-    addLog("You need Radio Operation to broadcast.", "sys");
+  const message = input.value.trim().slice(0, 240);
+  if (!message) return;
+
+  const block = getBlockState(p.x, p.y);
+  if (p.isZombie || !p.inside || !block.mod.transceiver || !hasPower(block)) {
+    addLog("Broadcasting requires you to be inside a building with an installed transceiver and a fueled generator.", "sys");
+    renderAll();
+    return;
+  }
+  if (p.radioFreq >= 26 && p.radioFreq <= 28 && !hasSkill("radio_op")) {
+    addLog("You need Radio Operation to broadcast on restricted frequencies (26.00–28.00 MHz).", "sys");
+    renderAll();
     return;
   }
   if (!spendAP(1)) return;
-  addLog("[Radio " + gameState.player.radioFreq.toFixed(2) + " MHz] You broadcast: \"" + input.value.trim() + "\"", "radio");
+
+  gameState.radioMessages ??= [];
+  gameState.radioMessages.push({
+    freq: p.radioFreq, message, x: p.x, y: p.y, tick: gameState.worldTick, sender: p.name
+  });
+  if (gameState.radioMessages.length > 100) gameState.radioMessages = gameState.radioMessages.slice(-100);
+  addLog("[Radio " + p.radioFreq.toFixed(2) + " MHz] You broadcast: \"" + esc(message) + "\"", "radio");
   input.value = "";
   renderAll();
 }
@@ -1648,7 +1705,7 @@ function tuneRadio() {
   if (!isNaN(val) && val >= 25.0 && val <= 29.0) {
     if (!spendAP(1)) return;
     gameState.player.radioFreq = val;
-    addLog("Radio tuned to " + val.toFixed(2) + " MHz.", "radio");
+    addLog("Portable radio retuned to " + val.toFixed(2) + " MHz.", "radio");
     renderAll();
   }
 }
@@ -2020,13 +2077,78 @@ function spawnHordeHere() {
   renderAll();
 }
 </script>
+<script data-source="scripts/communications.js">
+const communicationDrafts = new WeakMap();
+let draftOwner = null;
+
+function renderCommunications(player, block) {
+  const speech = document.getElementById("speech-input");
+  const radio = document.getElementById("radio-input");
+
+  // The inputs stay mounted across turns. Only swap their values when changing characters.
+  if (draftOwner !== player) {
+    if (draftOwner) communicationDrafts.set(draftOwner, { speech: speech.value, radio: radio.value });
+    const draft = communicationDrafts.get(player);
+    speech.value = draft?.speech ?? "";
+    radio.value = draft?.radio ?? "";
+    draftOwner = player;
+  }
+
+  document.getElementById("speech-form").hidden = player.prone;
+  speech.placeholder = player.isZombie ? "groan..." : "speak...";
+
+  const inside = player.inside && !player.isZombie;
+  const receiver = inside && player.inventory.some(item => item.name === "Radio");
+  const transmitter = inside && !!block.mod.transceiver;
+  const powered = transmitter && hasPower(block);
+
+  document.getElementById("radio-unavailable").textContent = player.isZombie
+    ? "No radio transceiver equipped."
+    : inside && !receiver && !transmitter ? "No portable radio receiver." : "";
+  document.getElementById("radio-details").hidden = !receiver && !transmitter;
+  document.getElementById("radio-label").textContent = transmitter ? "Radio:" : "Radio frequency:";
+  document.getElementById("radio-frequency").textContent = Number(player.radioFreq).toFixed(2) + " MHz";
+  document.getElementById("radio-retune").hidden = !receiver;
+  document.getElementById("radio-unpowered").hidden = !transmitter || powered;
+  document.getElementById("radio-form").hidden = !powered;
+
+  const showReceived = receiver && !transmitter;
+  document.getElementById("radio-received").hidden = !showReceived;
+  if (showReceived) {
+    const recent = (gameState.radioMessages ?? [])
+      .filter(message => Math.abs(message.freq - player.radioFreq) < 0.005)
+      .slice(-5);
+    document.getElementById("radio-messages").textContent = recent.length
+      ? recent.map(message => "[" + Number(message.freq).toFixed(2) + "] " + (message.message ?? message.text ?? "")).join("\n")
+      : "No messages on this frequency.";
+  }
+}
+</script>
 <script data-source="scripts/interface.js">
-// RENDER ENGINE (EXACT CLASSIC URBAN DEAD / WORLDWIDE DEAD VISUALS)
+// Refresh the game panels. The communication forms are mounted in the HTML.
 function renderAll() {
   const p = gameState.player;
   const currBlock = getBlockState(p.x, p.y);
   const suburbName = getSuburbName(p.x, p.y);
+  const localNpcs = gameState.npcs.filter(npc =>
+    npc.x === p.x && npc.y === p.y && (npc.inside === p.inside || (p.inside && p.binocularsActive))
+  );
+  const locHumans = localNpcs.filter(npc => npc.faction === "human");
+  const locZeds = localNpcs.filter(npc => npc.faction === "zombie");
 
+  renderPlayerStatus(p);
+  renderCityGrid(p, suburbName);
+  renderSafehouse(p, currBlock);
+  renderLocation(p, currBlock, suburbName, locHumans, locZeds);
+  renderEventLog();
+  renderLocationActions(p, currBlock);
+  renderCombatActions(p, locHumans, locZeds);
+  renderInventory(p, locHumans, locZeds);
+  renderCommunications(p, currBlock);
+  saveMasterStore();
+}
+
+function renderPlayerStatus(p) {
   document.getElementById("nav-xp").textContent = p.xp;
   document.getElementById("nav-slot").textContent = gameState.slotLabel;
   document.getElementById("lbl-coords").textContent = "[" + p.x + ", " + p.y + "]";
@@ -2038,7 +2160,12 @@ function renderAll() {
 
   document.getElementById("btn-revive-me").style.display = (p.isZombie || p.hp < p.maxHp) ? "inline-block" : "none";
 
-  // 1. 3x3 City Grid (table.c)
+  document.getElementById("status-box").innerHTML = p.isZombie
+    ? `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a> and you are <b>dead</b>. You have <b>${p.ap}</b> Action Points remaining.`
+    : `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a>. You have <b>${p.hp}</b> Hit Points and <b>${p.xp}</b> Experience Points. You have <b>${p.ap}</b> Action Points remaining. ${p.infected ? '<span class="hl-warn">[INFECTED]</span>' : ''}`;
+}
+
+function renderCityGrid(p, suburbName) {
   document.getElementById("suburb-banner").textContent = suburbName;
   const gridBody = document.getElementById("city-grid-body");
   gridBody.innerHTML = "";
@@ -2087,8 +2214,9 @@ function renderAll() {
     }
     gridBody.appendChild(tr);
   }
+}
 
-  // 2. Safehouse Bar (.gthome)
+function renderSafehouse(p, currBlock) {
   const shBar = document.getElementById("safehouse-bar");
   if (p.safehouse) {
     const ddx = p.safehouse.x - p.x;
@@ -2101,16 +2229,9 @@ function renderAll() {
   } else {
     shBar.innerHTML = `No safehouse set. ${(p.inside && currBlock.info.enterable) ? '<button onclick="setSafehouseHere()" style="font-size:10px; padding:1px 4px;">Set here</button>' : ''}`;
   }
+}
 
-  // 3. Status Sentence (.gt)
-  document.getElementById("status-box").innerHTML = p.isZombie
-    ? `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a> and you are <b>dead</b>. You have <b>${p.ap}</b> Action Points remaining.`
-    : `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a>. You have <b>${p.hp}</b> Hit Points and <b>${p.xp}</b> Experience Points. You have <b>${p.ap}</b> Action Points remaining. ${p.infected ? '<span class="hl-warn">[INFECTED]</span>' : ''}`;
-
-  // 4. Right Pane Location Description (.gt)
-  const locHumans = gameState.npcs.filter(n => n.x === p.x && n.y === p.y && (n.inside === p.inside || (p.inside && p.binocularsActive)) && n.faction === "human");
-  const locZeds = gameState.npcs.filter(n => n.x === p.x && n.y === p.y && (n.inside === p.inside || (p.inside && p.binocularsActive)) && n.faction === "zombie");
-
+function renderLocation(p, currBlock, suburbName, locHumans, locZeds) {
   let descHtml = `You are ${p.inside ? "inside" : "standing outside"} <b>${currBlock.name}</b>${currBlock.cls === "building1" ? " [NT]" : ""} (${suburbName} [${p.x}, ${p.y}]). `;
   if (p.inside && BUILDING_FLAVOR[currBlock.cls]) {
     descHtml += BUILDING_FLAVOR[currBlock.cls] + " ";
@@ -2141,14 +2262,25 @@ function renderAll() {
       : `<br><br>A portable generator has been set up here, but it is out of fuel.`;
   }
   document.getElementById("desc-box").innerHTML = descHtml;
+}
 
-  // 5. Event Log (ul.ud-log)
-  document.getElementById("event-log").innerHTML = gameState.logs.map(l => {
-    const cls = l.type === "combat" ? "l-combat" : (l.type === "heal" ? "l-heal" : (l.type === "speech" ? "l-speech" : (l.type === "radio" ? "l-radio" : (l.type === "sys" ? "l-sys" : ""))));
-    return `<li class="${cls}">${l.text} <i class="ls">(Turn ${l.tick})</i></li>`;
+function renderEventLog() {
+  const filters = gameState.settings.logFilters ?? {};
+  const visibleLogs = gameState.logs.filter(({ text, type }) => {
+    if (filters.hideMove && /^(You move to|You step outside|You enter|You free-run|You climb out|Fast-traveled)/i.test(text)) return false;
+    if (filters.hideSearch && /^(Searching |You search |Automatically discarded)/i.test(text)) return false;
+    if (filters.hideCombat && type === "combat") return false;
+    if (filters.hideSpeech && (type === "speech" || type === "radio")) return false;
+    return !(filters.hideSys && type === "sys");
+  });
+  const entries = filters.onlyLast ? visibleLogs.slice(0, 1) : visibleLogs;
+  document.getElementById("event-log").innerHTML = entries.map(({ text, tick, type }) => {
+    const cls = ["combat", "heal", "speech", "radio", "sys"].includes(type) ? "l-" + type : "";
+    return `<li class="${cls}">${text} <i class="ls">(Turn ${tick})</i></li>`;
   }).join("");
+}
 
-  // 6. Possible Actions
+function renderLocationActions(p, currBlock) {
   let actHtml = `<div class="action-row">`;
   if (p.isZombie && p.prone) {
     let standCost = (hasSkill("ankle_grab") ? 1 : 10) + (p.headshot ? 5 : 0);
@@ -2180,16 +2312,23 @@ function renderAll() {
     }
   }
   actHtml += `</div>`;
+  document.getElementById("location-actions").innerHTML = actHtml;
+  document.getElementById("extra-actions").replaceChildren();
+}
 
-  if (!p.prone) {
-    actHtml += `
-      <div class="action-row">
-        <input type="text" id="speech-input" placeholder="${p.isZombie ? 'groan...' : 'speak...'}" style="width:220px;" onkeydown="if(event.key==='Enter') speakLocal()">
-        <button onclick="speakLocal()">Speak</button>
-      </div>
-    `;
-  }
+function appendAction(html) {
+  document.getElementById("extra-actions").insertAdjacentHTML("beforeend", html);
+}
 
+function renderJumpRecovery(message) {
+  document.getElementById("location-actions").innerHTML = '<p>' + message + '</p>';
+  document.getElementById("combat-actions").replaceChildren();
+  document.getElementById("extra-actions").replaceChildren();
+  appendAction('<div class="action-row"><button onclick="riseAfterJump()">Rise as a Zombie</button></div>');
+}
+
+function renderCombatActions(p, locHumans, locZeds) {
+  let actHtml = "";
   const targets = [...locZeds, ...locHumans];
   if (targets.length > 0 && !p.prone) {
     actHtml += `<div class="action-row">`;
@@ -2216,62 +2355,49 @@ function renderAll() {
     }
     actHtml += `</div>`;
   }
-  document.getElementById("actions-box").innerHTML = actHtml;
+  document.getElementById("combat-actions").innerHTML = actHtml;
+}
 
-  // 7. Inventory (Classic clickable buttons + target selector for FAK/Syringe + Drop selector)
+function renderInventory(p, locHumans, locZeds) {
   const invEl = document.getElementById("inv-box");
   if (p.inventory.length === 0) {
-    invEl.innerHTML = `<span>You are carrying nothing.</span>`;
-  } else {
-    let invHtml = p.inventory.map((it, idx) => {
-      const info = ITEMS_INFO[it.name] || {};
-      let label = it.name;
-      if (it.ammo !== undefined) {
-        const maxC = info.cap || it.ammo;
-        label += ` (${it.ammo}/${maxC})`;
-      }
-      if (it.name === "GPS Unit") {
-        label += ` [${p.x}, ${p.y}]`;
-      }
-      const usable = ["ammo", "heal", "revive", "utility", "generator", "fuel", "drink", "read"].includes(info.type);
-      if (it.name === "First Aid Kit" && !p.isZombie) {
-        let opts = `<option value="self">yourself</option>` + locHumans.map(h => `<option value="${h.id}">${h.name}</option>`).join("");
-        return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('fak-tgt-${idx}').value)">${label}</button> on <select id="fak-tgt-${idx}">${opts}</select></span>`;
-      }
-      if (it.name === "Revivification Syringe" && !p.isZombie) {
-        if (locZeds.length === 0) {
-          return `<button disabled title="No zombies available">${label}</button>`;
-        }
-        let zOpts = locZeds.map(z => `<option value="${z.id}">${z.name}</option>`).join("");
-        return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('syr-tgt-${idx}').value)">${label}</button> on <select id="syr-tgt-${idx}">${zOpts}</select></span>`;
-      }
-      if (usable && !p.isZombie) {
-        return `<button onclick="useItem(${idx})" title="${info.desc || ''}">${label}</button>`;
-      }
-      return `<button onclick="addLog('${it.name}: ${info.desc || ''}', 'sys'); renderAll();">${label}</button>`;
-    }).join(" ");
-
-    const dropOpts = `<option value="">-----</option>` + p.inventory.map((it, idx) => `<option value="${idx}">${it.name}${it.ammo !== undefined ? ' (' + it.ammo + ')' : ''}</option>`).join("");
-    invHtml += `<div style="width:100%; margin-top:6px;"><button onclick="dropSelectedItem()">Drop</button> <select id="drop-select">${dropOpts}</select> (0 AP)</div>`;
-    invEl.innerHTML = invHtml;
+    invEl.innerHTML = "<span>You are carrying nothing.</span>";
+    return;
   }
 
-  // 8. Radio Box
-  const hasRadio = p.inventory.some(i => i.name === "Radio Transceiver");
-  const radioEl = document.getElementById("radio-box");
-  if (hasRadio && !p.isZombie) {
-    radioEl.innerHTML = `
-      Radio: <b>${p.radioFreq.toFixed(2)} MHz</b> <button onclick="tuneRadio()" style="font-size:10px;">Retune</button>
-      <div style="display:flex; gap:3px; margin-top:3px;">
-        <input type="text" id="radio-input" placeholder="Broadcast..." style="flex:1;" onkeydown="if(event.key==='Enter') broadcastRadio()">
-        <button onclick="broadcastRadio()">Tx</button>
-      </div>
-    `;
-  } else {
-    radioEl.innerHTML = `<span>No radio transceiver equipped.</span>`;
-  }
+  const sortedEntries = p.inventory
+    .map((it, idx) => ({ it, idx }))
+    .sort((a, bItem) => a.it.name.localeCompare(bItem.it.name));
 
-  saveMasterStore();
+  let invHtml = sortedEntries.map(({ it, idx }) => {
+    const info = ITEMS_INFO[it.name] || {};
+    let label = it.name;
+    if (it.ammo !== undefined) {
+      const maxC = info.cap || it.ammo;
+      label += ` (${it.ammo}/${maxC})`;
+    }
+    if (it.name === 'GPS Unit') label += ` [${p.x}, ${p.y}]`;
+    const usable = ['ammo', 'heal', 'revive', 'utility', 'generator', 'fuel', 'drink', 'read'].includes(info.type);
+    if (it.name === 'First Aid Kit' && !p.isZombie) {
+      const opts = `<option value="self">yourself</option>` + locHumans.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join('');
+      return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('fak-tgt-${idx}').value)">${esc(label)}</button> on <select id="fak-tgt-${idx}">${opts}</select></span>`;
+    }
+    if (it.name === 'Revivification Syringe' && !p.isZombie) {
+      if (locZeds.length === 0) return `<button disabled title="No zombies available">${esc(label)}</button>`;
+      const zOpts = locZeds.map(z => `<option value="${z.id}">${esc(z.name)}</option>`).join('');
+      return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('syr-tgt-${idx}').value)">${esc(label)}</button> on <select id="syr-tgt-${idx}">${zOpts}</select></span>`;
+    }
+    if (usable && !p.isZombie) {
+      return `<button onclick="useItem(${idx})" title="${esc(info.desc || '')}">${esc(label)}</button>`;
+    }
+    return `<button onclick="addLog('${esc(it.name)}: ${esc(info.desc || '')}', 'sys'); renderAll();">${esc(label)}</button>`;
+  }).join(' ');
+
+  const dropOpts = `<option value="">-----</option>` + sortedEntries
+    .map(({ it, idx }) => `<option value="${idx}">${esc(it.name)}${it.ammo !== undefined ? ' (' + it.ammo + ')' : ''}</option>`)
+    .join('');
+  invHtml += `<div style="width:100%; margin-top:6px;"><button onclick="dropSelectedItem()">Drop</button> <select id="drop-select">${dropOpts}</select> (0 AP)</div>`;
+  invEl.innerHTML = invHtml;
 }
 
 function clearLog() {
@@ -2790,9 +2916,6 @@ renderAll();
     else{b.mod.transceiver=false;addLog('You tear apart the installed radio transceiver.','combat');}
     gainXP(5);advanceWorldTurn(1, "action");
   };
-  // Installed transceivers remain usable after leaving inventory.
-  const baseBroadcast=broadcastRadio;
-  broadcastRadio=function(){const p=gameState.player,b=getBlockState(p.x,p.y),input=document.getElementById('radio-input');if(!input||!input.value.trim())return;if(!hasSkill('radio_op')){addLog('You need Radio Operation to broadcast.','sys');renderAll();return;}if(!(p.inventory.some(i=>i.name==='Radio Transceiver')||b.mod.transceiver)){addLog('You need an installed or carried radio transceiver.','sys');renderAll();return;}if(!spendAP(1))return;addLog('[Radio '+p.radioFreq.toFixed(2)+' MHz] You broadcast: "'+input.value.trim()+'"','radio');input.value='';renderAll();};
   // Add visible equipment actions to the existing action panel.
   const baseRenderActions=renderAll;
   renderAll=function(){
@@ -2802,10 +2925,9 @@ renderAll();
       if(b.mod.generator&&p.inventory.some(i=>i.name==='Fuel Can'))extra+='<button onclick="refuelGeneratorHere()">Refuel Generator</button>';
       if(!b.mod.transceiver&&p.inventory.some(i=>i.name==='Radio Transceiver'))extra+='<button onclick="installRadioHere()">Install Radio Transceiver</button>';
       if(b.mod.transceiver)extra+='<span class="hl-good">Radio transceiver installed</span>';
-      if(extra)box.insertAdjacentHTML('beforeend','<div class="action-row">'+extra+'</div>');
+      if(extra)appendAction('<div class="action-row">'+extra+'</div>');
     }
-    const radioEl=document.getElementById('radio-box');if(radioEl&&!p.isZombie&&(p.inventory.some(i=>i.name==='Radio Transceiver')||b.mod.transceiver)){radioEl.innerHTML='Radio: <b>'+p.radioFreq.toFixed(2)+' MHz</b> <button onclick="tuneRadio()">Retune</button><div style="display:flex;gap:3px;margin-top:3px"><input type="text" id="radio-input" placeholder="Broadcast..." style="flex:1" onkeydown="if(event.key===\'Enter\')broadcastRadio()"><button onclick="broadcastRadio()">Tx</button></div>';}
-    if(p.inside&&p.isZombie){let extra='';if(b.mod.generator)extra+='<button onclick="attackInstalledEquipment(\'generator\')">Smash Generator</button>';if(b.mod.transceiver)extra+='<button onclick="attackInstalledEquipment(\'radio\')">Smash Radio Transceiver</button>';if(extra)box.insertAdjacentHTML('beforeend','<div class="action-row">'+extra+'</div>');}
+    if(p.inside&&p.isZombie){let extra='';if(b.mod.generator)extra+='<button onclick="attackInstalledEquipment(\'generator\')">Smash Generator</button>';if(b.mod.transceiver)extra+='<button onclick="attackInstalledEquipment(\'radio\')">Smash Radio Transceiver</button>';if(extra)appendAction('<div class="action-row">'+extra+'</div>');}
     saveMasterStore();
   };
   installGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Portable Generator');if(!p.inside||i<0||b.mod.generator)return;if(!spendAP(1))return;b.mod.generator=true;b.mod.fuel=5;b.mod.lastFuelDay=worldDay();p.inventory.splice(i,1);gainXP(5);addLog('You install a generator with five days of fuel.','heal');renderAll();};
@@ -3033,11 +3155,11 @@ renderAll();
       if(!p.isZombie&&!hasSkill('construction'))Array.from(actions.querySelectorAll('button')).filter(b=>/^Barricade the building/i.test(b.textContent)).forEach(b=>b.remove());
       if(p.isZombie&&p.inside&&hasSkill('ransack')){
         const b=getBlockState(p.x,p.y);
-        if(b.info.enterable&&!b.mod.ruined)actions.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="ransackBuilding()">Ransack building ('+(b.mod.ransacks||0)+'/5)</button></div>');
+        if(b.info.enterable&&!b.mod.ruined)appendAction('<div class="action-row"><button onclick="ransackBuilding()">Ransack building ('+(b.mod.ransacks||0)+'/5)</button></div>');
       }
       if(p.inside&&!p.isZombie){
         const bodies=gameState.npcs.filter(n=>n.faction==='zombie'&&n.prone&&n.inside&&n.x===p.x&&n.y===p.y);
-        if(bodies.length)actions.insertAdjacentHTML('beforeend','<div class="action-row"><b>Prone bodies:</b> '+bodies.map(z=>'<button onclick="dumpBodyOutside(\''+esc2(z.id)+'\')">Dump '+esc2(npcLabel(z))+' outside</button>').join(' ')+'</div>');
+        if(bodies.length)appendAction('<div class="action-row"><b>Prone bodies:</b> '+bodies.map(z=>'<button onclick="dumpBodyOutside(\''+esc2(z.id)+'\')">Dump '+esc2(npcLabel(z))+' outside</button>').join(' ')+'</div>');
       }
       // Target list names stay anonymous until the player has learned an undead identity.
       const sel=document.getElementById('sel-target');
@@ -3131,7 +3253,7 @@ renderAll();
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(!box)return;
     if(p.inside && !p.isZombie && b.mod.ruined && !isJunkyard(b) && hasSkill('construction') && p.inventory.some(i=>i.name==='Toolbox')){
-      box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="repairBuildingHere()">Repair building</button></div>');
+      appendAction('<div class="action-row"><button onclick="repairBuildingHere()">Repair building</button></div>');
     }
     if(isSpecialDarkBuilding(b) && !hasPower(b)){
       const desc=document.getElementById('desc-box');
@@ -3186,23 +3308,11 @@ renderAll();
         choices.push({v:String(i),label:it.name,chance:c});
       });
       const html='<div class="action-row" id="cade-attack-controls"><label>Attack barricades with </label><select id="cade-weapon">'+choices.map(x=>'<option value="'+x.v+'">'+x.label+' ('+Math.floor(x.chance/2)+'%)</option>').join('')+'</select> <button onclick="humanBarricadeAttack()">Attack barricades</button></div>';
-      box.insertAdjacentHTML('beforeend',html);
-    }
-    // Portable Radio is a receiver; installed Radio Transceivers are transmitters.
-    const radioEl=document.getElementById('radio-box');
-    if(radioEl&&!p.isZombie){
-      const hasReceiver=p.inventory.some(i=>i.name==='Radio');
-      const txHere=p.inside&&b.mod.transceiver&&powered(b);
-      const recent=(gameState.radioMessages||[]).filter(m=>Math.abs(m.freq-p.radioFreq)<0.005).slice(-5);
-      if(hasReceiver||txHere){
-        radioEl.innerHTML='<div>Radio frequency: <b>'+p.radioFreq.toFixed(2)+' MHz</b> <button onclick="tuneRadio()">Retune</button></div>'+
-          (hasReceiver?'<div><b>Received broadcasts:</b><br>'+(recent.length?recent.map(m=>'['+m.freq.toFixed(2)+'] '+esc2(m.text)).join('<br>'):'No messages on this frequency.')+'</div>':'<div class="grid-sub">No portable radio receiver carried.</div>')+
-          (txHere?'<div style="display:flex;gap:3px;margin-top:4px"><input id="radio-input" placeholder="Broadcast message" style="flex:1"><button onclick="broadcastRadio()">Transmit</button></div>':'');
-      }else radioEl.innerHTML='<span>No portable radio receiver.</span>';
+      appendAction(html);
     }
     // Installation is skill-free, but transmission requires a fueled generator.
     if(box&&p.inside&&!p.isZombie&&!b.mod.transceiver&&p.inventory.some(i=>i.name==='Radio Transceiver')&&!Array.from(box.querySelectorAll('button')).some(x=>x.textContent.includes('Install Radio Transceiver'))){
-      box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
+      appendAction('<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
     }
   };
   // Weapon hit percentages are computed as for ordinary attacks, then halved.
@@ -3237,10 +3347,6 @@ renderAll();
   if(!ITEMS_INFO.Radio)ITEMS_INFO.Radio={type:'radio_receiver',weight:2,desc:'Portable radio receiver.'};
   const prevUseBase=useItem;
   useItem=function(idx,target){const it=gameState.player.inventory[idx];if(it&&it.name==='Radio'){tuneRadio();return;}if(it&&it.name==='Radio Transceiver'){installRadioHere();return;}return prevUseBase(idx,target);};
-  tuneRadio=function(){
-    const val=parseFloat(prompt('Enter frequency (25.00 - 29.00 MHz):',gameState.player.radioFreq.toFixed(2)));
-    if(!Number.isNaN(val)&&val>=25&&val<=29){if(!spendAP(1))return;gameState.player.radioFreq=val;addLog('Portable radio retuned to '+val.toFixed(2)+' MHz.','radio');renderAll();}
-  };
   // Transceivers install without a skill, but only in a fueled building.
   installRadioHere=function(){
     const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Radio Transceiver');
@@ -3248,18 +3354,6 @@ renderAll();
     if(!powered(b)){addLog('A radio transceiver requires a fueled generator in this building.','sys');renderAll();return;}
     if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(i,1);addLog('You install the radio transceiver. It can now broadcast while this building has power.','radio');renderAll();
   };
-  broadcastRadio=function(){
-    const p=gameState.player,b=getBlockState(p.x,p.y),input=document.getElementById('radio-input');
-    if(!input||!input.value.trim())return;
-    if(!p.inside||!b.mod.transceiver||!powered(b)){addLog('Broadcasting requires an installed radio transceiver and a fueled generator in this building.','sys');renderAll();return;}
-    if(!spendAP(1))return;
-    gameState.radioMessages=gameState.radioMessages||[];
-    gameState.radioMessages.push({freq:p.radioFreq,text:input.value.trim().slice(0,250),tick:gameState.worldTick,sender:p.name});
-    if(gameState.radioMessages.length>100)gameState.radioMessages=gameState.radioMessages.slice(-100);
-    addLog('[Radio '+p.radioFreq.toFixed(2)+' MHz] You broadcast: "'+esc2(input.value.trim())+'"','radio');renderAll();
-  };
-  // Keep transmitters inert if power runs out; they remain installed for later use.
-  const oldInstall=installRadioHere;
   // NPC zombies should be threatening but not hit and infect on nearly every player turn.
   // Tuned in the base simulation above: 15% attack attempt and 8% infection chance per turn.
   renderAll();
@@ -3342,17 +3436,9 @@ renderAll();
     oldRender();
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');if(!box)return;
     const fenced=isWireSite(b)&&!b.mod.fenceCut, chained=!!(b.mod.chained&&!b.mod.securityCut);
-    if(!p.isZombie&&(fenced||chained)&&hasCutters(p))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="cutFenceHere()">Cut wire fence / chain (1 AP)</button></div>');
-    if(fenced||chained){const msg=fenced?'Sealed wire fence — '+(hasSkill('free_running')?'Free Running can bypass it; Wirecutters make access permanent.':'Wirecutters required.'):'Secured by chain and padlock — Wirecutters or Free Running required.';box.insertAdjacentHTML('beforeend','<div class="grid-sub">'+msg+'</div>');}
+    if(!p.isZombie&&(fenced||chained)&&hasCutters(p))appendAction('<div class="action-row"><button onclick="cutFenceHere()">Cut wire fence / chain (1 AP)</button></div>');
+    if(fenced||chained){const msg=fenced?'Sealed wire fence — '+(hasSkill('free_running')?'Free Running can bypass it; Wirecutters make access permanent.':'Wirecutters required.'):'Secured by chain and padlock — Wirecutters or Free Running required.';appendAction('<div class="grid-sub">'+msg+'</div>');}
     if(noZooDoor(b)){Array.from(box.querySelectorAll('button')).filter(x=>/doors/i.test(x.textContent)).forEach(x=>x.remove());}
-  };
-  // Restrict broadcast on 26.00–28.00 MHz to Radio Operation. Other frequencies
-  // remain available to characters without the skill.
-  const oldBroadcast=broadcastRadio;
-  broadcastRadio=function(){
-    const p=gameState.player;
-    if(p.radioFreq>=26&&p.radioFreq<=28&&!hasSkill('radio_op')){addLog('Radio Operation is required to broadcast on restricted frequencies (26.00–28.00 MHz).','sys');renderAll();return;}
-    return oldBroadcast();
   };
   // Ensure the Zoo lies in north Ketchelbank using the authentic block dataset:
   // coordinates [41..45,30..33], including Reptile House and Aquarium.
@@ -3715,8 +3801,8 @@ renderAll();
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(!box)return;
     if(b.cls==='park0'&&b.mod.christmasTree&&!b.mod.christmasTreeTaken){
-      if(!p.isZombie&&p.inventory.some(i=>i.name==='Fire Axe'))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="fellChristmasTree()">Fell Christmas Tree (1 AP)</button></div>');
-      else box.insertAdjacentHTML('beforeend','<p>You have found a Christmas Tree here. A Fire Axe is required to fell it.</p>');
+      if(!p.isZombie&&p.inventory.some(i=>i.name==='Fire Axe'))appendAction('<div class="action-row"><button onclick="fellChristmasTree()">Fell Christmas Tree (1 AP)</button></div>');
+      else appendAction('<p>You have found a Christmas Tree here. A Fire Axe is required to fell it.</p>');
     }
   };
   window.fellChristmasTree=function(){
@@ -3855,9 +3941,9 @@ renderAll();
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(!box)return;
     if(p.jumpPending&&p.prone&&!p.isZombie){
-      box.innerHTML='<p>Your body lies prone after the fall. You can choose to rise as a zombie.</p><div class="action-row"><button onclick="riseAfterJump()">Rise as a Zombie</button></div>';
+      renderJumpRecovery('Your body lies prone after the fall. You can choose to rise as a zombie.');
     }else if(!p.isZombie&&!p.prone&&p.inside&&eligibleJump(b)){
-      box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
+      appendAction('<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
     }
   };
   const moveBeforeJump=movePlayer;
@@ -3970,9 +4056,9 @@ renderAll();
   renderAll=function(){
     priorRender();
     const pl=gameState.player,box=document.getElementById('actions-box');if(!box)return;
-    if(pl.jumpPending&&pl.prone&&!pl.isZombie){box.innerHTML='<p>Your body lies prone after the fall.</p><div class="action-row"><button onclick="riseAfterJump()">Rise as a Zombie</button></div>';return;}
+    if(pl.jumpPending&&pl.prone&&!pl.isZombie){renderJumpRecovery('Your body lies prone after the fall.');return;}
     const b=getBlockState(pl.x,pl.y);
-    if(!pl.isZombie&&!pl.prone&&pl.inside&&jumpable(b))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
+    if(!pl.isZombie&&!pl.prone&&pl.inside&&jumpable(b))appendAction('<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
   };
   // Remove every occupant/count from other map blocks while indoors. In the current
   // block, outside occupants remain hidden unless binoculars are actively used.
@@ -4057,10 +4143,10 @@ renderAll();
   const baseRender=renderAll;
   renderAll=function(){
     baseRender();const pl=gameState.player,box=document.getElementById('actions-box');if(!box||!pl.isZombie)return;
-    if(hasSkill('scent_death'))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="scentDeathSurvey()">Scent Death Survey (1 AP)</button></div>');
-    if(hasSkill('scent_trail'))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="scentTrailSurvey()">Sense Scent Trail (1 AP)</button></div>');
-    if(hasSkill('feeding_groan')&&gameState.npcs.some(n=>n.faction==='human'&&!n.prone&&n.x===pl.x&&n.y===pl.y))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="useFeedingGroan()">Feeding Groan (1 AP)</button></div>');
-    if(hasSkill('bellow'))box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="useBellow()">Bellow (1 AP)</button></div>');
+    if(hasSkill('scent_death'))appendAction('<div class="action-row"><button onclick="scentDeathSurvey()">Scent Death Survey (1 AP)</button></div>');
+    if(hasSkill('scent_trail'))appendAction('<div class="action-row"><button onclick="scentTrailSurvey()">Sense Scent Trail (1 AP)</button></div>');
+    if(hasSkill('feeding_groan')&&gameState.npcs.some(n=>n.faction==='human'&&!n.prone&&n.x===pl.x&&n.y===pl.y))appendAction('<div class="action-row"><button onclick="useFeedingGroan()">Feeding Groan (1 AP)</button></div>');
+    if(hasSkill('bellow'))appendAction('<div class="action-row"><button onclick="useBellow()">Bellow (1 AP)</button></div>');
   };
   renderAll();
 })();
@@ -4088,7 +4174,7 @@ renderAll();
   const baseRender=renderAll;
   renderAll=function(){
     baseRender();const pl=gameState.player,box=document.getElementById('actions-box'),sh=pl.safehouse;
-    if(box&&hasSkill('scout_safehouse')&&pl.inside&&sh&&pl.x===sh.x&&pl.y===sh.y&&!sh.scouted){box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="scoutSafehouse()">Scout Safehouse (30 AP)</button></div>');}
+    if(box&&hasSkill('scout_safehouse')&&pl.inside&&sh&&pl.x===sh.x&&pl.y===sh.y&&!sh.scouted){appendAction('<div class="action-row"><button onclick="scoutSafehouse()">Scout Safehouse (30 AP)</button></div>');}
   };
   const baseKill=killPlayer;
   killPlayer=function(reason){if(gameState.player.safehouse)gameState.player.safehouse.scouted=false;return baseKill(reason);};
@@ -4144,20 +4230,6 @@ renderAll();
     if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(i,1);gainXP(2);
     addLog('You install the radio transceiver. A fueled generator is required to broadcast.','radio');renderAll();
   };
-  window.broadcastRadio=function(){
-    const p=player(),b=getBlockState(p.x,p.y),input=document.getElementById('radio-input');
-    if(!input||!input.value.trim())return;
-    if(!p.inside||!b.mod.transceiver||!b.mod.generator||!(b.mod.fuel>0)){
-      addLog('Broadcasting requires you to be inside a building with an installed transceiver and a fueled generator.','sys');renderAll();return;
-    }
-    if(!hasSkill('radio_op')&&p.radioFreq>=26&&p.radioFreq<=28){addLog('You need Radio Operation to broadcast on restricted frequencies (26.00–28.00 MHz).','sys');renderAll();return;}
-    if(!spendAP(1))return;
-    const msg=input.value.trim().slice(0,240);gameState.radioMessages=gameState.radioMessages||[];
-    gameState.radioMessages.push({freq:p.radioFreq,message:msg,x:p.x,y:p.y,tick:gameState.worldTick,sender:p.name});
-    if(gameState.radioMessages.length>100)gameState.radioMessages=gameState.radioMessages.slice(-100);
-    addLog('[Radio '+p.radioFreq.toFixed(2)+' MHz] You broadcast: "'+escFinal(msg)+'"','radio');renderAll();
-  };
-
   // Per-character list of item names to discard automatically when found.
   window.setAutoDiscard=function(name,checked){
     const p=player();p.autoDiscardItems=Array.isArray(p.autoDiscardItems)?p.autoDiscardItems:[];
@@ -4200,19 +4272,19 @@ renderAll();
     // Remove stale jump buttons then expose the correct action only while inside.
     box.querySelectorAll('button').forEach(btn=>{if(/Jump from Building/i.test(btn.textContent))btn.remove();});
     if(p.jumpPending&&p.prone&&!p.isZombie){
-      box.innerHTML='<p>Your body lies prone after the fall. You may choose to rise as a zombie.</p><div class="action-row"><button onclick="riseAfterJump()">Rise as a Zombie</button></div>';
+      renderJumpRecovery('Your body lies prone after the fall. You may choose to rise as a zombie.');
       return;
     }
     if(!p.isZombie&&!p.prone&&p.inside&&isJumpBuilding(b)){
-      box.insertAdjacentHTML('beforeend','<div class="action-row"><button type="button" onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
+      appendAction('<div class="action-row"><button type="button" onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
     }
     // Ensure installation controls only appear indoors, and preserve them if an older
     // renderer omitted them. No fuel/power check is used for either installation.
     if(p.inside&&!p.isZombie){
       if(!b.mod.generator&&p.inventory.some(i=>i.name==='Portable Generator')&&!Array.from(box.querySelectorAll('button')).some(x=>/Install Generator/.test(x.textContent)))
-        box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="installGeneratorHere()">Install Generator</button></div>');
+        appendAction('<div class="action-row"><button onclick="installGeneratorHere()">Install Generator</button></div>');
       if(!b.mod.transceiver&&p.inventory.some(i=>i.name==='Radio Transceiver')&&!Array.from(box.querySelectorAll('button')).some(x=>/Install Radio Transceiver/.test(x.textContent)))
-        box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
+        appendAction('<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
     }else{
       box.querySelectorAll('button').forEach(btn=>{if(/Install (?:Generator|Radio Transceiver)/.test(btn.textContent))btn.remove();});
     }
@@ -4221,17 +4293,7 @@ renderAll();
       const names=Object.keys(ITEMS_INFO||{}).filter(n=>n!=='Christmas Tree').sort();
       const selected=new Set(Array.isArray(p.autoDiscardItems)?p.autoDiscardItems:[]);
       const html='<details id="auto-discard-panel" class="action-row"><summary>Automatic discard when searching</summary><small>Items selected here will be discarded immediately when found.</small><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;margin-top:5px">'+names.map(n=>'<label style="font-weight:normal"><input type="checkbox" '+(selected.has(n)?'checked':'')+' onchange="setAutoDiscard(\''+escFinal(n)+'\',this.checked)"> '+escFinal(n)+'</label>').join('')+'</div></details>';
-      box.insertAdjacentHTML('beforeend',html);
-    }
-    // Radio broadcasting controls only make sense when installed and powered.
-    const radio=document.getElementById('radio-box');
-    if(radio&&!p.isZombie){
-      if(p.inside&&b.mod.transceiver){
-        const powered=!!(b.mod.generator&&b.mod.fuel>0);
-        radio.innerHTML='Radio: <b>'+Number(p.radioFreq||26).toFixed(2)+' MHz</b>'+
-          (p.inventory.some(i=>i.name==='Radio')? ' <button onclick="tuneRadio()">Retune</button>':'')+
-          (powered?'<div style="display:flex;gap:3px;margin-top:3px"><input type="text" id="radio-input" placeholder="Broadcast..." style="flex:1" onkeydown="if(event.key===\'Enter\')broadcastRadio()"><button onclick="broadcastRadio()">Tx</button></div>':'<div><small>Install and fuel a generator here to broadcast.</small></div>');
-      }else if(!p.inside){radio.innerHTML='';}
+      appendAction(html);
     }
   };
   renderAll();
@@ -4294,13 +4356,13 @@ renderAll();
     // Remove stale duplicate controls before rebuilding the relevant actions.
     box.querySelectorAll('[data-final-action="jump"],[data-final-action="barricade"]').forEach(x=>x.remove());
     if(p.jumpPending&&p.prone&&!p.isZombie){
-      box.insertAdjacentHTML('beforeend','<div class="action-row" data-final-action="jump"><button type="button" onclick="riseAfterJump()">Rise as a Zombie</button></div>');
+      appendAction('<div class="action-row" data-final-action="jump"><button type="button" onclick="riseAfterJump()">Rise as a Zombie</button></div>');
     }else if(!p.isZombie&&!p.prone&&p.inside&&isJumpableNow(b)){
-      box.insertAdjacentHTML('beforeend','<div class="action-row" data-final-action="jump"><button type="button" onclick="window.jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
+      appendAction('<div class="action-row" data-final-action="jump"><button type="button" onclick="window.jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
     }
     if(!p.isZombie&&p.inside&&p.skills.includes('construction')){
       const already=Array.from(box.querySelectorAll('button')).some(x=>/barricade the building/i.test(x.textContent));
-      if(!already)box.insertAdjacentHTML('beforeend','<div class="action-row" data-final-action="barricade"><button type="button" onclick="window.barricadeBuilding()">Barricade the building (1 AP)</button></div>');
+      if(!already)appendAction('<div class="action-row" data-final-action="barricade"><button type="button" onclick="window.barricadeBuilding()">Barricade the building (1 AP)</button></div>');
     }
   };
   renderAll();
@@ -4416,7 +4478,7 @@ renderAll();
     const p=player(),box=document.getElementById('actions-box');if(!box)return;
     box.querySelectorAll('[data-flare-action="1"]').forEach(e=>e.remove());
     if(!p.isZombie&&!p.inside&&p.inventory.some(i=>i.name==='Flare Gun')){
-      box.insertAdjacentHTML('beforeend','<div class="action-row" data-flare-action="1"><button type="button" onclick="fireFlareIntoSky()">Fire Flare into Sky (1 AP)</button></div>');
+      appendAction('<div class="action-row" data-flare-action="1"><button type="button" onclick="fireFlareIntoSky()">Fire Flare into Sky (1 AP)</button></div>');
     }
     const sig=gameState.lastFlareSignal,status=document.getElementById('status-box');
     if(sig&&status&&(gameState.worldTick||0)<=sig.expires){
@@ -5090,72 +5152,10 @@ renderAll();
         const opts = Object.entries(MALL_STORES)
           .map(([k, info]) => `<option value="${k}" ${k === curStore ? 'selected' : ''}>${esc(info.label)}</option>`)
           .join('');
-        box.insertAdjacentHTML('beforeend',
-          `<div class="action-row" data-mall-store="1"><label>Mall store to search: </label>` +
+        appendAction(`<div class="action-row" data-mall-store="1"><label>Mall store to search: </label>` +
           `<select onchange="gameState.player.selectedMallStore=this.value;saveMasterStore();">${opts}</select></div>`
         );
       }
-    }
-
-    const invEl = document.getElementById('inv-box');
-    if (invEl && p.inventory.length > 0) {
-      const locHumans = gameState.npcs.filter(n => n.x === p.x && n.y === p.y && (n.inside === p.inside || (p.inside && p.binocularsActive)) && n.faction === 'human');
-      const locZeds = gameState.npcs.filter(n => n.x === p.x && n.y === p.y && (n.inside === p.inside || (p.inside && p.binocularsActive)) && n.faction === 'zombie');
-
-      const sortedEntries = p.inventory
-        .map((it, idx) => ({ it, idx }))
-        .sort((a, bItem) => a.it.name.localeCompare(bItem.it.name));
-
-      let invHtml = sortedEntries.map(({ it, idx }) => {
-        const info = ITEMS_INFO[it.name] || {};
-        let label = it.name;
-        if (it.ammo !== undefined) {
-          const maxC = info.cap || it.ammo;
-          label += ` (${it.ammo}/${maxC})`;
-        }
-        if (it.name === 'GPS Unit') label += ` [${p.x}, ${p.y}]`;
-        const usable = ['ammo', 'heal', 'revive', 'utility', 'generator', 'fuel', 'drink', 'read'].includes(info.type);
-        if (it.name === 'First Aid Kit' && !p.isZombie) {
-          const opts = `<option value="self">yourself</option>` + locHumans.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join('');
-          return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('fak-tgt-${idx}').value)">${esc(label)}</button> on <select id="fak-tgt-${idx}">${opts}</select></span>`;
-        }
-        if (it.name === 'Revivification Syringe' && !p.isZombie) {
-          if (locZeds.length === 0) return `<button disabled title="No zombies available">${esc(label)}</button>`;
-          const zOpts = locZeds.map(z => `<option value="${z.id}">${esc(z.name)}</option>`).join('');
-          return `<span class="inv-chip"><button onclick="useItem(${idx}, document.getElementById('syr-tgt-${idx}').value)">${esc(label)}</button> on <select id="syr-tgt-${idx}">${zOpts}</select></span>`;
-        }
-        if (usable && !p.isZombie) {
-          return `<button onclick="useItem(${idx})" title="${esc(info.desc || '')}">${esc(label)}</button>`;
-        }
-        return `<button onclick="addLog('${esc(it.name)}: ${esc(info.desc || '')}', 'sys'); renderAll();">${esc(label)}</button>`;
-      }).join(' ');
-
-      const dropOpts = `<option value="">-----</option>` + sortedEntries
-        .map(({ it, idx }) => `<option value="${idx}">${esc(it.name)}${it.ammo !== undefined ? ' (' + it.ammo + ')' : ''}</option>`)
-        .join('');
-      invHtml += `<div style="width:100%; margin-top:6px;"><button onclick="dropSelectedItem()">Drop</button> <select id="drop-select">${dropOpts}</select> (0 AP)</div>`;
-      invEl.innerHTML = invHtml;
-    }
-
-    const logEl = document.getElementById('event-log');
-    if (logEl) {
-      const lf = gameState.settings.logFilters || {};
-      let visibleLogs = (gameState.logs || []).filter(l => {
-        const t = String(l.text || '');
-        if (lf.hideMove && /^(You move to|You step outside|You enter|You free-run|You climb out|Fast-traveled)/i.test(t)) return false;
-        if (lf.hideSearch && /^(Searching |You search |Automatically discarded)/i.test(t)) return false;
-        if (lf.hideCombat && l.type === 'combat') return false;
-        if (lf.hideSpeech && (l.type === 'speech' || l.type === 'radio')) return false;
-        if (lf.hideSys && l.type === 'sys') return false;
-        return true;
-      });
-      if (lf.onlyLast && visibleLogs.length > 0) {
-        visibleLogs = [visibleLogs[0]];
-      }
-      logEl.innerHTML = visibleLogs.map(l => {
-        const cls = l.type === 'combat' ? 'l-combat' : (l.type === 'heal' ? 'l-heal' : (l.type === 'speech' ? 'l-speech' : (l.type === 'radio' ? 'l-radio' : (l.type === 'sys' ? 'l-sys' : ''))));
-        return `<li class="${cls}">${l.text} <i class="ls">(Turn ${l.tick})</i></li>`;
-      }).join('');
     }
 
     saveMasterStore();

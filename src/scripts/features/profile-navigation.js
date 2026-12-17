@@ -121,9 +121,9 @@
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(!box)return;
     if(p.jumpPending&&p.prone&&!p.isZombie){
-      box.innerHTML='<p>Your body lies prone after the fall. You can choose to rise as a zombie.</p><div class="action-row"><button onclick="riseAfterJump()">Rise as a Zombie</button></div>';
+      renderJumpRecovery('Your body lies prone after the fall. You can choose to rise as a zombie.');
     }else if(!p.isZombie&&!p.prone&&p.inside&&eligibleJump(b)){
-      box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
+      appendAction('<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
     }
   };
   const moveBeforeJump=movePlayer;

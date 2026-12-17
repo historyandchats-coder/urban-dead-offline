@@ -211,11 +211,11 @@
       if(!p.isZombie&&!hasSkill('construction'))Array.from(actions.querySelectorAll('button')).filter(b=>/^Barricade the building/i.test(b.textContent)).forEach(b=>b.remove());
       if(p.isZombie&&p.inside&&hasSkill('ransack')){
         const b=getBlockState(p.x,p.y);
-        if(b.info.enterable&&!b.mod.ruined)actions.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="ransackBuilding()">Ransack building ('+(b.mod.ransacks||0)+'/5)</button></div>');
+        if(b.info.enterable&&!b.mod.ruined)appendAction('<div class="action-row"><button onclick="ransackBuilding()">Ransack building ('+(b.mod.ransacks||0)+'/5)</button></div>');
       }
       if(p.inside&&!p.isZombie){
         const bodies=gameState.npcs.filter(n=>n.faction==='zombie'&&n.prone&&n.inside&&n.x===p.x&&n.y===p.y);
-        if(bodies.length)actions.insertAdjacentHTML('beforeend','<div class="action-row"><b>Prone bodies:</b> '+bodies.map(z=>'<button onclick="dumpBodyOutside(\''+esc2(z.id)+'\')">Dump '+esc2(npcLabel(z))+' outside</button>').join(' ')+'</div>');
+        if(bodies.length)appendAction('<div class="action-row"><b>Prone bodies:</b> '+bodies.map(z=>'<button onclick="dumpBodyOutside(\''+esc2(z.id)+'\')">Dump '+esc2(npcLabel(z))+' outside</button>').join(' ')+'</div>');
       }
       // Target list names stay anonymous until the player has learned an undead identity.
       const sel=document.getElementById('sel-target');
@@ -309,7 +309,7 @@
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(!box)return;
     if(p.inside && !p.isZombie && b.mod.ruined && !isJunkyard(b) && hasSkill('construction') && p.inventory.some(i=>i.name==='Toolbox')){
-      box.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="repairBuildingHere()">Repair building</button></div>');
+      appendAction('<div class="action-row"><button onclick="repairBuildingHere()">Repair building</button></div>');
     }
     if(isSpecialDarkBuilding(b) && !hasPower(b)){
       const desc=document.getElementById('desc-box');

@@ -477,9 +477,9 @@ function dropSelectedItem() {
 
 function speakLocal() {
   const input = document.getElementById("speech-input");
-  if (!input || !input.value.trim()) return;
-  const text = input.value.trim();
   const p = gameState.player;
+  const text = input.value.trim();
+  if (p.prone || !text) return;
   if (p.isZombie && !hasSkill("death_rattle")) {
     addLog("You groan incoherently. (Unlock Death Rattle to speak as a zombie.)", "sys");
     input.value = "";
@@ -488,7 +488,7 @@ function speakLocal() {
   }
   if (!spendAP(1)) return;
   const formatted = p.isZombie ? text.replace(/[^abghmnrz!? ]/gi, "r") : text;
-  addLog("You say \"" + formatted + "\"", "speech");
+  addLog("You say \"" + esc(formatted) + "\"", "speech");
   input.value = "";
 
   const nearbyHumans = gameState.npcs.filter(n => n.faction === "human" && n.x === p.x && n.y === p.y && n.inside === p.inside);
@@ -506,14 +506,30 @@ function speakLocal() {
 }
 
 function broadcastRadio() {
+  const p = gameState.player;
   const input = document.getElementById("radio-input");
-  if (!input || !input.value.trim()) return;
-  if (!hasSkill("radio_op")) {
-    addLog("You need Radio Operation to broadcast.", "sys");
+  const message = input.value.trim().slice(0, 240);
+  if (!message) return;
+
+  const block = getBlockState(p.x, p.y);
+  if (p.isZombie || !p.inside || !block.mod.transceiver || !hasPower(block)) {
+    addLog("Broadcasting requires you to be inside a building with an installed transceiver and a fueled generator.", "sys");
+    renderAll();
+    return;
+  }
+  if (p.radioFreq >= 26 && p.radioFreq <= 28 && !hasSkill("radio_op")) {
+    addLog("You need Radio Operation to broadcast on restricted frequencies (26.00–28.00 MHz).", "sys");
+    renderAll();
     return;
   }
   if (!spendAP(1)) return;
-  addLog("[Radio " + gameState.player.radioFreq.toFixed(2) + " MHz] You broadcast: \"" + input.value.trim() + "\"", "radio");
+
+  gameState.radioMessages ??= [];
+  gameState.radioMessages.push({
+    freq: p.radioFreq, message, x: p.x, y: p.y, tick: gameState.worldTick, sender: p.name
+  });
+  if (gameState.radioMessages.length > 100) gameState.radioMessages = gameState.radioMessages.slice(-100);
+  addLog("[Radio " + p.radioFreq.toFixed(2) + " MHz] You broadcast: \"" + esc(message) + "\"", "radio");
   input.value = "";
   renderAll();
 }
@@ -523,7 +539,7 @@ function tuneRadio() {
   if (!isNaN(val) && val >= 25.0 && val <= 29.0) {
     if (!spendAP(1)) return;
     gameState.player.radioFreq = val;
-    addLog("Radio tuned to " + val.toFixed(2) + " MHz.", "radio");
+    addLog("Portable radio retuned to " + val.toFixed(2) + " MHz.", "radio");
     renderAll();
   }
 }
