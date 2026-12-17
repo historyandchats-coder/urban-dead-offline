@@ -794,9 +794,10 @@ function loadMasterStore() {
 
 // Rendering an imported character can call saveMasterStore through several renderers.
 let previewingSaveImport = false;
+let processingWorldTurns = false;
 
 function saveMasterStore() {
-  if (previewingSaveImport) return;
+  if (previewingSaveImport || processingWorldTurns) return;
   try {
     masterStore.slots[masterStore.activeSlotId] = gameState;
     localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(masterStore));
@@ -941,10 +942,10 @@ function createFreshGameState(slotLabel, charName, charClass, startSuburbIdx) {
   }
 
   const blockMods = {};
-  blockMods["43,16"] = { barricade: 9, ruined: false, generator: true, fuel: 5, graffiti: "Yagoton Revivification Clinic HQ", bodies: 0 };
-  blockMods["44,10"] = { barricade: 6, ruined: false, generator: true, fuel: 4, graffiti: "BALE MALL - KEEP AT VSB+2", bodies: 0 };
+  blockMods["43,16"] = { barricade: 9, ruined: false, generator: true, fuel: 5, lastFuelDay: 0, graffiti: "Yagoton Revivification Clinic HQ", bodies: 0 };
+  blockMods["44,10"] = { barricade: 6, ruined: false, generator: true, fuel: 4, lastFuelDay: 0, graffiti: "BALE MALL - KEEP AT VSB+2", bodies: 0 };
   blockMods["43,10"] = { barricade: 6, ruined: false, generator: false, fuel: 0, graffiti: "BALE MALL", bodies: 0 };
-  blockMods["45,17"] = { barricade: 5, ruined: false, generator: true, fuel: 4, graffiti: "ST SWITHUN'S CHURCH", bodies: 0 };
+  blockMods["45,17"] = { barricade: 5, ruined: false, generator: true, fuel: 4, lastFuelDay: 0, graffiti: "ST SWITHUN'S CHURCH", bodies: 0 };
 
   const startTile = getAuthenticTile(sx, sy);
   const startInfo = CLASS_META[startTile.cls] || CLASS_META.street0;
@@ -1018,6 +1019,7 @@ function getBlockState(x, y) {
       ruined: false,
       generator: (tile.cls === "hospital0" || tile.cls === "building1" || tile.cls === "power0") ? true : (r > 0.88),
       fuel: (tile.cls === "hospital0" || tile.cls === "building1" || tile.cls === "power0") ? 4 : 0,
+      lastFuelDay: worldDay(),
       graffiti: "",
       bodies: 0
     };
@@ -1109,8 +1111,7 @@ function movePlayer(nx, ny) {
     } else {
       addLog("You free-run across from " + curr.name + " and drop down to " + dest.name + " [" + nx + ", " + ny + "].", "normal");
     }
-    advanceWorldTurn(1, true);
-    renderAll();
+    advanceWorldTurn(1, "action");
     return;
   }
 
@@ -1125,8 +1126,7 @@ function movePlayer(nx, ny) {
   p.y = ny;
   p.inside = false;
   addLog("You move to " + dest.name + " [" + nx + ", " + ny + "] in " + getSuburbName(nx, ny) + ".", "normal");
-  advanceWorldTurn(1, true);
-  renderAll();
+  advanceWorldTurn(1, "action");
 }
 
 function enterBuilding() {
@@ -1148,8 +1148,7 @@ function enterBuilding() {
   if (!spendAP(1)) return;
   p.inside = true;
   addLog(b.mod.barricade >= 2 ? ("You slip past the " + BARRICADE_SHORT[b.mod.barricade] + " barricades into " + b.name + ".") : ("You enter " + b.name + "."), "normal");
-  advanceWorldTurn(1, true);
-  renderAll();
+  advanceWorldTurn(1, "action");
 }
 
 function exitBuilding() {
@@ -1164,8 +1163,7 @@ function exitBuilding() {
   if (!spendAP(1)) return;
   p.inside = false;
   addLog("You step outside onto the street.", "normal");
-  advanceWorldTurn(1, true);
-  renderAll();
+  advanceWorldTurn(1, "action");
 }
 
 function standUpZombie() {
@@ -1187,8 +1185,7 @@ function closeDoors() {
   if (!spendAP(1)) return;
   b.mod.barricade = 1;
   addLog("You pull the doors of " + b.name + " shut.", "normal");
-  advanceWorldTurn(1, true);
-  renderAll();
+  advanceWorldTurn(1, "action");
 }
 
 function openDoors() {
@@ -1198,8 +1195,7 @@ function openDoors() {
   if (!spendAP(1)) return;
   b.mod.barricade = 0;
   addLog("You open the doors of " + b.name + ".", "normal");
-  advanceWorldTurn(1, true);
-  renderAll();
+  advanceWorldTurn(1, "action");
 }
 
 function barricadeBuilding() {
@@ -1216,8 +1212,7 @@ function barricadeBuilding() {
   b.mod.barricade++;
   gainXP(1);
   addLog("You reinforce the barricades (+1 XP). " + BARRICADE_NAMES[b.mod.barricade], "normal");
-  advanceWorldTurn(1, true);
-  renderAll();
+  advanceWorldTurn(1, "action");
 }
 
 function dismantleBarricade() {
@@ -1234,8 +1229,7 @@ function dismantleBarricade() {
   } else {
     addLog("You tug at the barricades, but they hold firm.", "normal");
   }
-  advanceWorldTurn(1, true);
-  renderAll();
+  advanceWorldTurn(1, "action");
 }
 
 function necronetScan() {
@@ -1285,8 +1279,7 @@ function searchArea() {
   } else {
     addLog("You search the area, but find nothing of use.", "normal");
   }
-  advanceWorldTurn(1, true);
-  renderAll();
+  advanceWorldTurn(1, "action");
 }
 
 function setSafehouseHere() {
@@ -1416,8 +1409,7 @@ function attackNPC(npcId, weaponMode) {
     addLog("You attack " + npc.name + " with a " + weaponLabel + ", but miss (" + Math.round(hitChance) + "%).", "normal");
   }
 
-  advanceWorldTurn(1, true);
-  renderAll();
+  return true;
 }
 
 function useItem(idx, targetNpcId = null) {
@@ -1514,6 +1506,7 @@ function useItem(idx, targetNpcId = null) {
     if (!spendAP(1)) return;
     b.mod.generator = true;
     b.mod.fuel = 2;
+    b.mod.lastFuelDay = worldDay();
     p.inventory.splice(idx, 1);
     gainXP(5);
     addLog("You set up the portable generator. It is now running (+5 XP).", "heal");
@@ -1525,6 +1518,7 @@ function useItem(idx, targetNpcId = null) {
     if (!p.inside || !b.mod.generator) { addLog("No generator inside this building.", "sys"); renderAll(); return; }
     if (!spendAP(1)) return;
     b.mod.fuel = Math.min(10, b.mod.fuel + 4);
+    b.mod.lastFuelDay = worldDay();
     p.inventory.splice(idx, 1);
     gainXP(3);
     addLog("You refuel the generator (Fuel: " + b.mod.fuel + "/10, +3 XP).", "heal");
@@ -1623,105 +1617,303 @@ function tuneRadio() {
   }
 }
 
-// AI WORLD TICK
-function advanceWorldTurn(ticks = 1, silent = false) {
+// WORLD SIMULATION
+function simulateNpcTurn() {
   const p = gameState.player;
-  for (let t = 0; t < ticks; t++) {
-    gameState.worldTick++;
+  for (const npc of gameState.npcs) {
+    const sameTile = (npc.x === p.x && npc.y === p.y && npc.inside === p.inside);
+    const b = getBlockState(npc.x, npc.y);
 
-    for (const npc of gameState.npcs) {
-      const sameTile = (npc.x === p.x && npc.y === p.y && npc.inside === p.inside);
-      const b = getBlockState(npc.x, npc.y);
+    if (npc.faction === "human") {
+      const localZeds = gameState.npcs.filter(z => z.faction === "zombie" && !z.prone && z.x === npc.x && z.y === npc.y && z.inside === npc.inside);
+      const playerIsTarget = (p.isZombie && !p.prone && sameTile);
 
-      if (npc.faction === "human") {
-        const localZeds = gameState.npcs.filter(z => z.faction === "zombie" && !z.prone && z.x === npc.x && z.y === npc.y && z.inside === npc.inside);
-        const playerIsTarget = (p.isZombie && !p.prone && sameTile);
-
-        if (localZeds.length > 0 || playerIsTarget) {
-          if (playerIsTarget && Math.random() < 0.45) {
-            let dmg = npc.weapon === "Shotgun" ? 10 : (npc.weapon === "Pistol" ? 5 : 3);
-            if (npc.weapon === "Shotgun" || npc.weapon === "Pistol" || npc.weapon === "Flare Gun") dmg = applyFlakDamage(p, npc.weapon, dmg);
-            p.hp = Math.max(0, p.hp - dmg);
-            addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> hit you with a ${npc.weapon.toLowerCase()} for ${dmg} damage.`, "combat");
-            if (p.hp === 0) { p.prone = true; addLog("You have been killed!", "combat"); }
-          } else if (localZeds.length > 0) {
-            const targetZed = localZeds[0];
-            const dmg = npc.weapon === "Shotgun" ? 10 : (npc.weapon === "Pistol" ? 5 : 3);
-            targetZed.hp = Math.max(0, targetZed.hp - dmg);
-            if (targetZed.hp === 0) {
-              targetZed.prone = true;
-              if (sameTile) addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> killed ${targetZed.name} with a ${npc.weapon.toLowerCase()}.`, "combat");
-            }
-          }
-          continue;
-        }
-
-        if (npc.behavior === "healer" || Math.random() < 0.25) {
-          if (sameTile && !p.isZombie && p.hp < p.maxHp) {
-            p.hp = Math.min(p.maxHp, p.hp + 10);
-            p.infected = false;
-            addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> healed you for 10 HP.`, "heal");
-            continue;
-          }
-        }
-
-        if (npc.behavior === "reviver") {
-          const proneZed = gameState.npcs.find(z => z.faction === "zombie" && z.x === npc.x && z.y === npc.y && z.inside === npc.inside);
-          if (proneZed && Math.random() < 0.35) {
-            proneZed.faction = "human";
-            proneZed.role = "Revived Citizen";
-            proneZed.hp = 30;
-            proneZed.prone = false;
-            if (sameTile) addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> revived ${proneZed.name} with a syringe!`, "heal");
-            continue;
-          }
-        }
-
-        if (Math.random() < 0.22 && !(npc.x === 43 && npc.y === 16)) {
-          if (npc.inside && b.mod.barricade >= 2) continue;
-          npc.inside = false;
-          npc.x = Math.max(0, Math.min(99, npc.x + (Math.floor(Math.random() * 3) - 1)));
-          npc.y = Math.max(0, Math.min(99, npc.y + (Math.floor(Math.random() * 3) - 1)));
-          const nb = getBlockState(npc.x, npc.y);
-          if (nb.info.enterable && nb.mod.barricade <= 6) npc.inside = true;
-        }
-      } else {
-        if (npc.prone) {
-          if (Math.random() < 0.3) {
-            npc.prone = false;
-            npc.hp = npc.maxHp;
-            if (sameTile) addLog(`<span class="name-zombie" onclick="inspectNPC('${npc.id}')">${npc.name}</span> stood up.`, "combat");
-          }
-          continue;
-        }
-
-        if (!p.isZombie && sameTile && Math.random() < 0.15) {
-          const canBite = (npc.skills||[]).includes("infectious_bite");
-          const bit = canBite && Math.random() < 0.5;
-          const dmg = 3;
+      if (localZeds.length > 0 || playerIsTarget) {
+        if (playerIsTarget && Math.random() < 0.45) {
+          let dmg = npc.weapon === "Shotgun" ? 10 : (npc.weapon === "Pistol" ? 5 : 3);
+          if (npc.weapon === "Shotgun" || npc.weapon === "Pistol" || npc.weapon === "Flare Gun") dmg = applyFlakDamage(p, npc.weapon, dmg);
           p.hp = Math.max(0, p.hp - dmg);
-          if (bit) p.infected = true;
-          addLog(`<span class="name-zombie" onclick="inspectNPC('${npc.id}')">${npc.name}</span> ${bit ? "bit" : "clawed"} you for ${dmg} damage.${bit ? " You are infected!" : ""}`, "combat");
-          if (p.hp === 0) killPlayer("You were killed by " + npc.name + ".");
-          continue;
-        }
-
-        if (b.info.enterable && b.mod.barricade > 0 && Math.random() < 0.28) {
-          b.mod.barricade--;
-          if (npc.x === p.x && npc.y === p.y) {
-            addLog(`${npc.name} attacked the barricades (${BARRICADE_SHORT[b.mod.barricade]}).`, "combat");
+          addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> hit you with a ${npc.weapon.toLowerCase()} for ${dmg} damage.`, "combat");
+          if (p.hp === 0) { p.prone = true; addLog("You have been killed!", "combat"); }
+        } else if (localZeds.length > 0) {
+          const targetZed = localZeds[0];
+          const dmg = npc.weapon === "Shotgun" ? 10 : (npc.weapon === "Pistol" ? 5 : 3);
+          targetZed.hp = Math.max(0, targetZed.hp - dmg);
+          if (targetZed.hp === 0) {
+            targetZed.prone = true;
+            if (sameTile) addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> killed ${targetZed.name} with a ${npc.weapon.toLowerCase()}.`, "combat");
           }
+        }
+        continue;
+      }
+
+      if (npc.behavior === "healer" || Math.random() < 0.25) {
+        if (sameTile && !p.isZombie && p.hp < p.maxHp) {
+          p.hp = Math.min(p.maxHp, p.hp + 10);
+          p.infected = false;
+          addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> healed you for 10 HP.`, "heal");
           continue;
         }
+      }
 
-        if (!npc.inside && Math.random() < 0.32) {
-          npc.x = Math.max(0, Math.min(99, npc.x + (Math.floor(Math.random() * 3) - 1)));
-          npc.y = Math.max(0, Math.min(99, npc.y + (Math.floor(Math.random() * 3) - 1)));
+      if (npc.behavior === "reviver") {
+        const proneZed = gameState.npcs.find(z => z.faction === "zombie" && z.x === npc.x && z.y === npc.y && z.inside === npc.inside);
+        if (proneZed && Math.random() < 0.35) {
+          proneZed.faction = "human";
+          proneZed.role = "Revived Citizen";
+          proneZed.hp = 30;
+          proneZed.prone = false;
+          if (sameTile) addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> revived ${proneZed.name} with a syringe!`, "heal");
+          continue;
         }
+      }
+
+      if (Math.random() < 0.22 && !(npc.x === 43 && npc.y === 16)) {
+        if (npc.inside && b.mod.barricade >= 2) continue;
+        npc.inside = false;
+        npc.x = Math.max(0, Math.min(99, npc.x + (Math.floor(Math.random() * 3) - 1)));
+        npc.y = Math.max(0, Math.min(99, npc.y + (Math.floor(Math.random() * 3) - 1)));
+        const nb = getBlockState(npc.x, npc.y);
+        if (nb.info.enterable && nb.mod.barricade <= 6) npc.inside = true;
+      }
+    } else {
+      if (npc.prone) {
+        if (Math.random() < 0.3) {
+          npc.prone = false;
+          npc.hp = npc.maxHp;
+          if (sameTile) addLog(`<span class="name-zombie" onclick="inspectNPC('${npc.id}')">${npc.name}</span> stood up.`, "combat");
+        }
+        continue;
+      }
+
+      if (!p.isZombie && sameTile && Math.random() < 0.15) {
+        const canBite = (npc.skills||[]).includes("infectious_bite");
+        const bit = canBite && Math.random() < 0.5;
+        const dmg = 3;
+        p.hp = Math.max(0, p.hp - dmg);
+        if (bit) p.infected = true;
+        addLog(`<span class="name-zombie" onclick="inspectNPC('${npc.id}')">${npc.name}</span> ${bit ? "bit" : "clawed"} you for ${dmg} damage.${bit ? " You are infected!" : ""}`, "combat");
+        if (p.hp === 0) killPlayer("You were killed by " + npc.name + ".");
+        continue;
+      }
+
+      if (b.info.enterable && b.mod.barricade > 0 && Math.random() < 0.28) {
+        b.mod.barricade--;
+        if (npc.x === p.x && npc.y === p.y) {
+          addLog(`${npc.name} attacked the barricades (${BARRICADE_SHORT[b.mod.barricade]}).`, "combat");
+        }
+        continue;
+      }
+
+      if (!npc.inside && Math.random() < 0.32) {
+        npc.x = Math.max(0, Math.min(99, npc.x + (Math.floor(Math.random() * 3) - 1)));
+        npc.y = Math.max(0, Math.min(99, npc.y + (Math.floor(Math.random() * 3) - 1)));
       }
     }
   }
-  if (!silent) renderAll();
+}
+
+function maintainNpcBuildings() {
+  // Zombies sometimes enter buildings once the doors are open.
+  for (const npc of gameState.npcs) {
+    if (npc.faction !== "zombie" || npc.prone || npc.inside) continue;
+    const block = getBlockState(npc.x, npc.y);
+    if (block.info.enterable && block.mod.barricade === 0 && Math.random() < 0.22) {
+      npc.inside = true;
+    }
+  }
+
+  // Engineers reinforce quiet buildings up to the heavy barricade threshold.
+  for (const npc of gameState.npcs) {
+    if (npc.faction !== "human" || npc.behavior !== "barricader" || !npc.inside) continue;
+    const block = getBlockState(npc.x, npc.y);
+    if (block.mod.barricade >= 9) continue;
+    const hostile = gameState.npcs.some(z => z.faction === "zombie" && !z.prone && z.x === npc.x && z.y === npc.y);
+    if (!hostile && Math.random() < 0.18) {
+      block.mod.barricade++;
+      if (npc.x === gameState.player.x && npc.y === gameState.player.y) {
+        addLog(npc.name + " reinforces the building barricades.", "sys");
+      }
+    }
+  }
+}
+
+function worldDay() {
+  return Math.floor(gameState.worldTick / 50);
+}
+
+function updateGeneratorFuel(previousDay) {
+  const day = worldDay();
+  if (day === previousDay) return;
+
+  for (const [coordinates, mod] of Object.entries(gameState.blockMods)) {
+    if (!mod.generator || mod.fuel <= 0) continue;
+    // Older saves may have a running generator without a fuel timestamp.
+    if (!Number.isFinite(mod.lastFuelDay)) mod.lastFuelDay = previousDay;
+    const units = Math.floor((day - mod.lastFuelDay) / 5);
+    if (units < 1) continue;
+
+    mod.fuel = Math.max(0, mod.fuel - units);
+    mod.lastFuelDay += units * 5;
+    addLog("A generator at [" + coordinates + "] used fuel after five in-game days. Remaining fuel: " + mod.fuel + ".", "sys");
+  }
+}
+
+function rememberScentContacts() {
+  const player = gameState.player;
+  if (!player.isZombie || player.prone) return;
+
+  player.scentContacts ??= [];
+  for (const npc of gameState.npcs) {
+    if (npc.faction !== "human" || npc.prone || npc.x !== player.x ||
+        npc.y !== player.y || npc.inside !== player.inside) continue;
+    let contact = player.scentContacts.find(entry => entry.id === npc.id);
+    if (!contact) {
+      contact = { id: npc.id };
+      player.scentContacts.push(contact);
+    }
+    Object.assign(contact, { x: npc.x, y: npc.y, inside: npc.inside, tick: gameState.worldTick });
+  }
+}
+
+function updateFlareSignal() {
+  const signal = gameState.lastFlareSignal;
+  if (!signal) return;
+  if (gameState.worldTick > signal.expires) {
+    gameState.lastFlareSignal = null;
+    return;
+  }
+
+  for (const npc of gameState.npcs) {
+    if (npc.idleOut) continue;
+    const dx = signal.x - npc.x;
+    const dy = signal.y - npc.y;
+    const distance = Math.abs(dx) + Math.abs(dy);
+    if (distance === 0 || distance > signal.radius) continue;
+    if (Math.abs(dx) >= Math.abs(dy)) npc.x += Math.sign(dx);
+    else npc.y += Math.sign(dy);
+    npc.inside = false;
+  }
+}
+
+function limitNpcTravel(previousLocations) {
+  for (const npc of gameState.npcs) {
+    const previous = previousLocations.get(npc);
+    if (npc.x === previous.x && npc.y === previous.y && !!npc.inside === !!previous.inside) continue;
+    const blockedByFence = npc.faction === "zombie" && isSealedJunkyard(npc.x, npc.y);
+    const readyToTravel = gameState.worldTick - (npc._lastTravelTick ?? -1000) >= 4;
+    if (!blockedByFence && readyToTravel && Math.random() < 0.12) {
+      npc._lastTravelTick = gameState.worldTick;
+    } else {
+      Object.assign(npc, previous);
+    }
+  }
+}
+
+function updateNpcLevels() {
+  const { settings, worldTick } = gameState;
+  const period = Math.floor(worldTick / 20);
+  const npcLevels = period - Math.floor((settings.npcLastLevelTick ?? 0) / 20);
+  if (npcLevels > 0) {
+    for (const npc of gameState.npcs) npc.level = Math.min(50, Number(npc.level || 1) + npcLevels);
+    settings.npcLastLevelTick = worldTick;
+  }
+}
+
+function stepWorldTurn(playerAction) {
+  const player = gameState.player;
+  const wasProne = !!player.prone;
+  const deaths = Number(player.stats?.deaths || 0);
+  const previousDay = worldDay();
+  rememberScentContacts();
+  gameState.worldTick++;
+
+  // Ordinary actions advance the clock every turn, but trigger AI every fourth action.
+  if (playerAction) gameState._aiThrottleCounter = (gameState._aiThrottleCounter || 0) + 1;
+  const simulateNpcs = !playerAction || gameState._aiThrottleCounter % 4 === 0;
+  if (simulateNpcs || gameState.lastFlareSignal) {
+    const locations = new Map(gameState.npcs.map(npc => [npc, { x: npc.x, y: npc.y, inside: npc.inside }]));
+    if (simulateNpcs) {
+      simulateNpcTurn();
+      maintainNpcBuildings();
+    }
+    updateFlareSignal();
+    limitNpcTravel(locations);
+  }
+
+  sanitizeSealedJunkyards();
+  updateGeneratorFuel(previousDay);
+  updateNpcLevels();
+  if (!wasProne && player.prone) {
+    player.stats ??= {};
+    player.stats.deaths = deaths + 1;
+    if (player.startedAsZombie && player.firstDied === undefined) {
+      player.firstDied = "during the early outbreaks";
+    }
+  }
+}
+
+function advanceWorldTurn(ticks = 1, source = "wait") {
+  if (!Number.isSafeInteger(ticks) || ticks < 1) return;
+  const playerAction = source === "action" || source === "combat";
+  processingWorldTurns = true;
+  try {
+    for (let turn = 0; turn < ticks; turn++) {
+      if (source === "combat") {
+        // A resolved attack advances time once per three attempts, per character.
+        gameState._combatTurnCounter = ((gameState._combatTurnCounter || 0) + 1) % 3;
+        if (gameState._combatTurnCounter !== 0) continue;
+      }
+      stepWorldTurn(playerAction);
+    }
+    renderAll();
+  } finally {
+    processingWorldTurns = false;
+  }
+  saveMasterStore();
+}
+
+const isSealedJunkyard = (x, y) => {
+  const b = getBlockState(x, y);
+  return !!b && b.cls === 'junkyard0' && !b.mod.fenceCut;
+};
+
+// Find the nearest adjacent non-junkyard tile. This also cleans up NPCs
+// already saved on sealed junkyard coordinates by an earlier version.
+function nearestSafeTile(x, y) {
+  for (let radius = 1; radius <= 3; radius++) {
+    const candidates = [];
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+        const nx = Math.max(0, Math.min(99, x + dx));
+        const ny = Math.max(0, Math.min(99, y + dy));
+        if (!isSealedJunkyard(nx, ny)) {
+          candidates.push({x:nx, y:ny, d:Math.abs(dx)+Math.abs(dy)});
+        }
+      }
+    }
+    if (candidates.length) {
+      candidates.sort((a,b) => a.d-b.d || a.y-b.y || a.x-b.x);
+      return candidates[0];
+    }
+  }
+  return {x, y};
+}
+
+function sanitizeSealedJunkyards() {
+  const p = gameState.player;
+  if (p && p.isZombie && p.inside && isSealedJunkyard(p.x, p.y)) {
+    p.inside = false;
+    addLog('The intact wire fence forces you back outside. Zombies cannot enter a sealed junkyard.', 'sys');
+  }
+  for (const npc of (gameState.npcs || [])) {
+    if (npc.faction !== 'zombie' || !isSealedJunkyard(npc.x, npc.y)) continue;
+    const safe = nearestSafeTile(npc.x, npc.y);
+    npc.x = safe.x;
+    npc.y = safe.y;
+    npc.inside = false;
+  }
 }
 
 // QUICK CONTROLS
@@ -1761,13 +1953,14 @@ function spawnSupplyDrop() {
 
 function spawnAlliesHere() {
   const p = gameState.player;
+  const level = gameState.settings.npcStartLevel || 1;
   for (let i = 0; i < 3; i++) {
     const roleObj = AI_ROLES[i % AI_ROLES.length];
     gameState.npcs.push({
       id: "npc_ally_" + Date.now() + "_" + i,
       name: AI_FIRST_NAMES[(i + 2) % AI_FIRST_NAMES.length] + " " + AI_LAST_NAMES[(i + 4) % AI_LAST_NAMES.length],
       faction: "human", role: roleObj.role, behavior: roleObj.behavior, weapon: roleObj.weapon, bio: roleObj.bio,
-      x: p.x, y: p.y, inside: p.inside, hp: 50, maxHp: 50, infected: false, level: 10
+      x: p.x, y: p.y, inside: p.inside, hp: 50, maxHp: 50, infected: false, level
     });
   }
   addLog("3 AI Survivors arrived at your location.", "heal");
@@ -1776,12 +1969,13 @@ function spawnAlliesHere() {
 
 function spawnHordeHere() {
   const p = gameState.player;
+  const level = gameState.settings.npcStartLevel || 1;
   for (let i = 0; i < 5; i++) {
     gameState.npcs.push({
       id: "zed_mob_" + Date.now() + "_" + i,
       name: "Rotter #" + (i + 1),
       faction: "zombie", role: "Undead", behavior: "zombie", weapon: "Claws & Teeth", bio: "A roaming Malton zombie.",
-      x: p.x, y: p.y, inside: p.inside, hp: 50, maxHp: 50, prone: false, headshot: false, level: 5
+      x: p.x, y: p.y, inside: p.inside, hp: 50, maxHp: 50, prone: false, headshot: false, level
     });
   }
   addLog("5 zombies appeared at your location!", "combat");
@@ -2325,26 +2519,23 @@ function setOpt(key, val) {
   renderAll();
 }
 
-// Adjustable offline simulation scheduler. Reads the active character's setting
-// each cycle, so changing the interval takes effect immediately.
-window.__urbanAutoTimer = null;
-window.restartUrbanAutoTimer = function () {
-  if (window.__urbanAutoTimer) clearTimeout(window.__urbanAutoTimer);
-  window.__urbanAutoTimer = null;
-  if (!gameState || !gameState.settings || !gameState.settings.autoTick) return;
-  const run = function () {
-    if (!gameState || !gameState.settings || !gameState.settings.autoTick) {
-      window.__urbanAutoTimer = null;
-      return;
-    }
-    advanceWorldTurn(1, false);
-    const ms = Math.max(1000, Math.min(2147483000, Number(gameState.settings.autoTickInterval) || 12000));
-    window.__urbanAutoTimer = setTimeout(run, ms);
-  };
-  const ms = Math.max(1000, Math.min(2147483000, Number(gameState.settings.autoTickInterval) || 12000));
-  window.__urbanAutoTimer = setTimeout(run, ms);
-};
-window.restartUrbanAutoTimer();
+// The automatic timer uses the same turn runner as the manual controls.
+let autoTurnTimer = null;
+
+function autoTurnDelay() {
+  return Math.max(1000, Math.min(2147483000, Number(gameState.settings.autoTickInterval) || 12000));
+}
+
+function restartUrbanAutoTimer() {
+  clearTimeout(autoTurnTimer);
+  autoTurnTimer = gameState.settings.autoTick ? setTimeout(runAutomaticTurn, autoTurnDelay()) : null;
+}
+
+function runAutomaticTurn() {
+  if (!gameState.settings.autoTick) return;
+  advanceWorldTurn();
+  restartUrbanAutoTimer();
+}
 
 renderAll();
 </script>
@@ -2374,13 +2565,13 @@ renderAll();
     const p=gameState.player,b=getBlockState(p.x,p.y); if(p.prone||p.inside||!b.info.enterable)return;
     if(p.isZombie && b.mod.barricade>0){addLog('The barricades are blocking entry. Smash them down first.','combat');renderAll();return;}
     if(!p.isZombie && b.mod.barricade>=9){addLog('The building is heavily barricaded or worse; you cannot enter.','sys');renderAll();return;}
-    if(!spendAP(1))return; p.inside=true; addLog('You enter '+b.name+'.','normal'); advanceWorldTurn(1,true); renderAll();
+    if(!spendAP(1))return; p.inside=true; addLog('You enter '+b.name+'.','normal'); advanceWorldTurn(1, "action");
   };
   exitBuilding=function(){
     const p=gameState.player,b=getBlockState(p.x,p.y); if(!p.inside)return;
     if(p.isZombie && b.mod.barricade>0){addLog('The barricades block your exit. Smash them down first.','combat');renderAll();return;}
     if(!p.isZombie && b.mod.barricade>=9){addLog('The building is heavily barricaded or worse; you cannot leave through the barricaded doors.','sys');renderAll();return;}
-    if(!spendAP(1))return; p.inside=false; addLog('You step outside onto the street.','normal'); advanceWorldTurn(1,true); renderAll();
+    if(!spendAP(1))return; p.inside=false; addLog('You step outside onto the street.','normal'); advanceWorldTurn(1, "action");
   };
   const baseMovePlayer=movePlayer;
   movePlayer=function(nx,ny){
@@ -2397,7 +2588,7 @@ renderAll();
     if(b.mod.barricade<=0)return; if(!spendAP(1))return;
     b.mod.barricade=Math.max(0,b.mod.barricade-1); gainXP(1);
     addLog('You smash the barricades ('+BARRICADE_SHORT[b.mod.barricade]+'). (+1 XP)','combat');
-    advanceWorldTurn(1,true); renderAll();
+    advanceWorldTurn(1, "action");
   };
 
   // Show people and totals on every visible block; local interior/outdoor lists
@@ -2445,13 +2636,18 @@ renderAll();
     const sub=sel==='random'?randSuburb():Math.max(0,Math.min(99,parseInt(sel,10)||0));
     saveMasterStore(); const id=newId(); masterStore.activeSlotId=id;
     gameState=createFreshGameState(name,name,cls,sub); gameState.player.bio=''; gameState.player.zombieBio='';
-    masterStore.slots[id]=gameState; saveMasterStore(); document.getElementById('nc-name').value=''; closeModals(); renderAll();
+    masterStore.slots[id]=gameState; saveMasterStore(); document.getElementById('nc-name').value=''; closeModals(); renderAll(); restartUrbanAutoTimer();
   };
   backupSlot=function(id){const g=masterStore.slots[id];if(g)downloadJSON({format:'MaltonOfflineCharacter',version:2,gameState:g},'malton_'+(g.player.name||'character').replace(/[^a-z0-9_-]/gi,'_')+'.json');};
   deleteSaveSlot=function(id){
     if(!masterStore.slots[id])return; if(allSlotIds().length<=1){alert('Keep at least one character slot.');return;}
     const nm=masterStore.slots[id].player.name||id;if(!confirm('Delete '+nm+' and its saved progress? This cannot be undone unless you backed it up.'))return;
-    delete masterStore.slots[id]; if(masterStore.activeSlotId===id){masterStore.activeSlotId=allSlotIds()[0];gameState=masterStore.slots[masterStore.activeSlotId];}
+    delete masterStore.slots[id];
+    if (masterStore.activeSlotId === id) {
+      masterStore.activeSlotId = allSlotIds()[0];
+      gameState = masterStore.slots[masterStore.activeSlotId];
+      restartUrbanAutoTimer();
+    }
     saveMasterStore();renderSavesModal();renderAll();
   };
   exportSaveJSON=function(){backupSlot(masterStore.activeSlotId);};
@@ -2529,7 +2725,7 @@ renderAll();
     }
 
     closeModals();
-    window.restartUrbanAutoTimer();
+    restartUrbanAutoTimer();
   };
   // Self profile editor: unlimited name and description edits, independent per slot.
   inspectPlayerProfile=function(){const p=gameState.player,skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
@@ -2554,24 +2750,7 @@ renderAll();
     if(!spendAP(1))return;
     if(kind==='generator'){b.mod.generator=false;b.mod.fuel=0;addLog('You smash the installed generator, destroying it.','combat');}
     else{b.mod.transceiver=false;addLog('You tear apart the installed radio transceiver.','combat');}
-    gainXP(5);advanceWorldTurn(1,true);renderAll();
-  };
-  const baseRenderSettings=renderSettingsModal;
-  renderSettingsModal=function(){baseRenderSettings();const p=gameState.player;document.getElementById('set-autotick').checked=!!p.settings?.autoTick;};
-  // Fuel is consumed once per five simulated in-game days (50 turns/day).
-  const baseAdvance=advanceWorldTurn;
-  advanceWorldTurn=function(ticks=1,silent=false){
-    const before=gameState.worldTick||0;baseAdvance(ticks,true);const after=gameState.worldTick||before;
-    // Zombies move indoors once they have broken the barricades.
-    for(const z of gameState.npcs){if(z.faction!=='zombie'||z.prone||z.inside)continue;const zb=getBlockState(z.x,z.y);if(zb.info.enterable&&zb.mod.barricade===0&&Math.random()<0.22)z.inside=true;}
-    // Engineer/barricader survivors reinforce buildings when they have a quiet moment.
-    for(const npc of gameState.npcs){if(npc.faction!=='human'||npc.behavior!=='barricader'||!npc.inside)continue;const nb=getBlockState(npc.x,npc.y);const hostile=gameState.npcs.some(z=>z.faction==='zombie'&&!z.prone&&z.x===npc.x&&z.y===npc.y);if(!hostile&&nb.mod.barricade<9&&Math.random()<0.18){nb.mod.barricade++;if(npc.x===gameState.player.x&&npc.y===gameState.player.y)addLog(npc.name+' reinforces the building barricades.','sys');}}
-    const oldDay=Math.floor(before/50),newDay=Math.floor(after/50);
-    if(newDay>oldDay){for(const [key,mod] of Object.entries(gameState.blockMods||{})){
-      if(!mod.generator||mod.fuel<=0)continue;const last=mod.lastFuelDay??oldDay;const elapsed=newDay-last;
-      if(elapsed>=5){const units=Math.floor(elapsed/5);mod.fuel=Math.max(0,mod.fuel-units);mod.lastFuelDay=last+units*5;addLog('A generator at ['+key+'] used fuel after five in-game days. Remaining fuel: '+mod.fuel+'.','sys');}
-    }}
-    if(!silent)renderAll();saveMasterStore();
+    gainXP(5);advanceWorldTurn(1, "action");
   };
   // Installed transceivers remain usable after leaving inventory.
   const baseBroadcast=broadcastRadio;
@@ -2591,8 +2770,8 @@ renderAll();
     if(p.inside&&p.isZombie){let extra='';if(b.mod.generator)extra+='<button onclick="attackInstalledEquipment(\'generator\')">Smash Generator</button>';if(b.mod.transceiver)extra+='<button onclick="attackInstalledEquipment(\'radio\')">Smash Radio Transceiver</button>';if(extra)box.insertAdjacentHTML('beforeend','<div class="action-row">'+extra+'</div>');}
     saveMasterStore();
   };
-  installGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Portable Generator');if(!p.inside||i<0||b.mod.generator)return;if(!spendAP(1))return;b.mod.generator=true;b.mod.fuel=5;b.mod.lastFuelDay=Math.floor(gameState.worldTick/50);p.inventory.splice(i,1);gainXP(5);addLog('You install a generator with five days of fuel.','heal');renderAll();};
-  refuelGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Fuel Can');if(!p.inside||i<0||!b.mod.generator)return;if(!spendAP(1))return;b.mod.fuel=Math.min(10,(b.mod.fuel||0)+5);b.mod.lastFuelDay=Math.floor(gameState.worldTick/50);p.inventory.splice(i,1);gainXP(3);addLog('Generator refuelled. Fuel: '+b.mod.fuel+'/10.','heal');renderAll();};
+  installGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Portable Generator');if(!p.inside||i<0||b.mod.generator)return;if(!spendAP(1))return;b.mod.generator=true;b.mod.fuel=5;b.mod.lastFuelDay=worldDay();p.inventory.splice(i,1);gainXP(5);addLog('You install a generator with five days of fuel.','heal');renderAll();};
+  refuelGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Fuel Can');if(!p.inside||i<0||!b.mod.generator)return;if(!spendAP(1))return;b.mod.fuel=Math.min(10,(b.mod.fuel||0)+5);b.mod.lastFuelDay=worldDay();p.inventory.splice(i,1);gainXP(3);addLog('Generator refuelled. Fuel: '+b.mod.fuel+'/10.','heal');renderAll();};
   installRadioHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Radio Transceiver');if(!p.inside||i<0||b.mod.transceiver)return;if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(i,1);gainXP(2);addLog('Radio transceiver installed.','radio');renderAll();};
 
   // Create initial generic survivor if migrating a brand-new installation.
@@ -2673,7 +2852,7 @@ renderAll();
     if(!spendAP(1))return;
     if(Math.random()<0.78){b.mod.barricade++;gainXP(1);addLog('You successfully reinforce the barricades. '+BARRICADE_NAMES[b.mod.barricade]+' (+1 XP)','normal');}
     else addLog('Your attempt to reinforce the barricades fails; the materials do not hold.','sys');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   // Both human dismantling and zombie barricade attacks have a failure chance.
   dismantleBarricade = function(){
@@ -2688,7 +2867,7 @@ renderAll();
       if(p.isZombie)gainXP(1);
       addLog((p.isZombie?'You claw and smash at the barricades. ':'You manage to dismantle part of the barricade. ')+BARRICADE_NAMES[b.mod.barricade]+(p.isZombie?' (+1 XP)':''),'combat');
     }else addLog(p.isZombie?'You claw at the barricades, but they hold firm.':'You struggle with the barricades, but fail to shift them.','normal');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   // Closed doors (level 1) require Memories of Life for zombies; actual barricades must be smashed.
   enterBuilding = function(){
@@ -2702,7 +2881,7 @@ renderAll();
     p.inside=true;
     if(p.isZombie&&b.mod.barricade===1){b.mod.barricade=0;addLog('Using Memories of Life, you open the closed doors and enter '+b.name+'.','normal');}
     else addLog('You enter '+b.name+'.','normal');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   // Free Running bypasses even heavily barricaded neighboring buildings.
   const priorMovePlayer = movePlayer;
@@ -2714,7 +2893,7 @@ renderAll();
       if(!spendAP(1))return;
       p.x=nx;p.y=ny;p.inside=!!dest.info.enterable;
       addLog(dest.info.enterable?'You free-run directly into '+dest.name+', bypassing the street-level barricades.':'You free-run out of '+from.name+' and drop onto the street.','normal');
-      advanceWorldTurn(1,true);renderAll();return;
+      advanceWorldTurn(1, "action");return;
     }
     return priorMovePlayer(nx,ny);
   };
@@ -2726,7 +2905,7 @@ renderAll();
     if(!spendAP(1))return;
     z.inside=false;b.mod.bodies=(b.mod.bodies||0)+1;
     addLog('You drag the zombie body outside onto the street.','normal');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   // Ransack: five successful actions ruin a building.
   window.ransackBuilding = function(){
@@ -2736,7 +2915,7 @@ renderAll();
     b.mod.ransacks=(b.mod.ransacks||0)+1;
     if(b.mod.ransacks>=5){b.mod.ruined=true;b.mod.generator=false;b.mod.fuel=0;b.mod.transceiver=false;addLog('You complete the fifth ransack. The building is ruined, its interior wrecked beyond use.','combat');}
     else addLog('You ransack the building ('+b.mod.ransacks+'/5). The interior is further damaged.','combat');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   
   // Settings: the checkbox reflects the persisted world setting, not player.settings.
@@ -2753,6 +2932,7 @@ renderAll();
     const el=document.getElementById(key==='autoTick'?'set-autotick':key==='infiniteAP'?'set-infap':key==='fastTravel'?'set-fasttravel':key==='showCoords'?'set-coords':'');
     if(el)el.checked=!!val;
     renderAll();
+    if (key === "autoTick") restartUrbanAutoTimer();
   };
   
   // Persist and restore selected target/weapon across every action-driven redraw.
@@ -2857,7 +3037,7 @@ renderAll();
     if(i<0){addLog('You need a Toolbox to repair this building.','sys');renderAll();return;}
     if(!spendAP(1))return;
     p.inventory.splice(i,1);b.mod.ruined=false;b.mod.ransacks=0;b.mod.barricade=0;
-    addLog('You repair the building with your Toolbox.','heal');advanceWorldTurn(1,true);renderAll();
+    addLog('You repair the building with your Toolbox.','heal');advanceWorldTurn(1, "action");
   };
 
   // Doors: humans may use them normally; zombies need Memories of Life to open/close them.
@@ -2866,14 +3046,14 @@ renderAll();
     if(!p.inside||b.mod.barricade!==0)return;
     if(p.isZombie&&!hasSkill('memories_life')){addLog('You need Memories of Life to close doors.','sys');renderAll();return;}
     if(!spendAP(1))return;b.mod.barricade=1;
-    addLog((p.isZombie?'You use Memories of Life to close the doors of ':'You pull the doors of ')+b.name+' shut.','normal');advanceWorldTurn(1,true);renderAll();
+    addLog((p.isZombie?'You use Memories of Life to close the doors of ':'You pull the doors of ')+b.name+' shut.','normal');advanceWorldTurn(1, "action");
   };
   openDoors=function(){
     const p=gameState.player,b=getBlockState(p.x,p.y);
     if(!p.inside||b.mod.barricade!==1)return;
     if(p.isZombie&&!hasSkill('memories_life')){addLog('You need Memories of Life to open doors.','sys');renderAll();return;}
     if(!spendAP(1))return;b.mod.barricade=0;
-    addLog((p.isZombie?'You use Memories of Life to open the doors of ':'You open the doors of ')+b.name+'.','normal');advanceWorldTurn(1,true);renderAll();
+    addLog((p.isZombie?'You use Memories of Life to open the doors of ':'You open the doors of ')+b.name+'.','normal');advanceWorldTurn(1, "action");
   };
 
   // Barricading: Construction is required, attempts can fail, and the jump from VSB to HB warns first.
@@ -2889,7 +3069,7 @@ renderAll();
     const successChance=isSpecialDarkBuilding(b)?0.50:0.78;
     if(Math.random()<successChance){b.mod.barricade++;gainXP(1);addLog('You successfully reinforce the barricades. '+BARRICADE_NAMES[b.mod.barricade]+' (+1 XP)','normal');}
     else addLog('Your attempt to reinforce the barricades fails; the materials do not hold.','sys');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
 
   // Ransack is forbidden in junkyards, which also can never become ruined.
@@ -3009,7 +3189,7 @@ renderAll();
     if(!spendAP(1))return;
     if(Math.random()*100<chance){b.mod.barricade=Math.max(0,b.mod.barricade-1);addLog('You strike the barricades with your '+label+' and weaken them ('+chance+'% chance). '+BARRICADE_NAMES[b.mod.barricade]+'.','combat');}
     else addLog('Your '+label+' attack fails to damage the barricades ('+chance+'% chance).','normal');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   // Zombie claw and bite have distinct barricade effects: only claws can damage them.
   dismantleBarricade=function(){
@@ -3019,7 +3199,7 @@ renderAll();
     const clawChance=Math.floor((25+(hasSkill('vigour_mortis')?10:0)+(hasSkill('death_grip')?15:0))/2);
     if(Math.random()*100<clawChance){b.mod.barricade=Math.max(0,b.mod.barricade-1);gainXP(1);addLog('You claw at the barricades and weaken them ('+clawChance+'% chance). '+BARRICADE_NAMES[b.mod.barricade]+' (+1 XP)','combat');}
     else addLog('Your claws fail to damage the barricades ('+clawChance+'% chance).','normal');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   // Do not allow bite attack to be used as a barricade attack; the UI only exposes claw.
   // Radio receivers can be carried independently from transmitters.
@@ -3095,15 +3275,15 @@ renderAll();
     if(!hasCutters(p)){addLog('You need Wirecutters to cut through this barrier.','sys');renderAll();return;}
     if(!spendAP(1))return;
     if(isWireSite(b))b.mod.fenceCut=true;else b.mod.securityCut=true;
-    addLog('You cut through the wire fence / security chain. The site remains accessible.','normal');advanceWorldTurn(1,true);renderAll();
+    addLog('You cut through the wire fence / security chain. The site remains accessible.','normal');advanceWorldTurn(1, "action");
   };
   const oldEnter=enterBuilding;
   enterBuilding=function(){
     const p=gameState.player,b=getBlockState(p.x,p.y);
-    if(noZooDoor(b)){if(!p.inside&&!p.prone&&spendAP(1)){p.inside=true;addLog('You enter '+b.name+'. There are no doors to open or close.','normal');advanceWorldTurn(1,true);renderAll();}return;}
+    if(noZooDoor(b)){if(!p.inside&&!p.prone&&spendAP(1)){p.inside=true;addLog('You enter '+b.name+'. There are no doors to open or close.','normal');advanceWorldTurn(1, "action");}return;}
     if(isWireSite(b)&&!b.mod.fenceCut){
       if(p.isZombie){addLog('A sealed wire fence blocks the way. Zombies cannot enter fenced sites.','sys');renderAll();return;}
-      if(hasSkill('free_running')){if(!p.prone&&spendAP(1)){p.inside=true;addLog('You free-run over the sealed fence into '+b.name+'.','normal');advanceWorldTurn(1,true);renderAll();}return;}
+      if(hasSkill('free_running')){if(!p.prone&&spendAP(1)){p.inside=true;addLog('You free-run over the sealed fence into '+b.name+'.','normal');advanceWorldTurn(1, "action");}return;}
       if(hasCutters(p)){addLog('The wire fence is intact. Use Wirecutters to cut it before entering.','sys');renderAll();return;}
       addLog('A sealed wire fence blocks entry. You need Wirecutters or Free Running.','sys');renderAll();return;
     }
@@ -3235,7 +3415,6 @@ renderAll();
 /* Statistics, progression, repair-cost and profile refinements */
 (function(){
   const p0=gameState.player;
-  const dayNow=()=>Math.floor((gameState.worldTick||0)/50);
   // Persist character-specific counters and origin across older saves.
   function ensureStats(ch){
     ch.stats=ch.stats||{};
@@ -3301,7 +3480,7 @@ renderAll();
       b.mod.barricade=old===0?2:old+1;
       gainXP(1);addLog('You successfully reinforce the barricades. '+BARRICADE_NAMES[b.mod.barricade]+' (+1 XP)','normal');
     }else addLog('Your attempt to reinforce the barricades fails; the materials do not hold.','sys');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
 
   // Successful zombie ransacks award one XP.
@@ -3311,15 +3490,15 @@ renderAll();
     const wasRuined=!!b.mod.ruined;
     ransackBefore();
     if(p.isZombie&&!wasRuined&&(b.mod.ransacks||0)>before){gainXP(1);addLog('You gain 1 XP for ransacking the building.','heal');}
-    if(b.mod.ruined&&!Number.isFinite(b.mod.ruinedAtDay))b.mod.ruinedAtDay=dayNow();
+    if(b.mod.ruined&&!Number.isFinite(b.mod.ruinedAtDay))b.mod.ruinedAtDay=worldDay();
     saveMasterStore();
   };
   // Record the in-game day when any building first becomes ruined, including
   // ruins caused by other game systems.
   window.repairBuildingHere=function(){
     const p=gameState.player,b=getBlockState(p.x,p.y);
-    if(!Number.isFinite(b.mod.ruinedAtDay) && b.mod.ruined)b.mod.ruinedAtDay=dayNow();
-    const days=Math.max(0,dayNow()-(Number.isFinite(b.mod.ruinedAtDay)?b.mod.ruinedAtDay:dayNow()));
+    if(!Number.isFinite(b.mod.ruinedAtDay) && b.mod.ruined)b.mod.ruinedAtDay=worldDay();
+    const days=Math.max(0,worldDay()-(Number.isFinite(b.mod.ruinedAtDay)?b.mod.ruinedAtDay:worldDay()));
     const cost=1+days;
     if(p.isZombie||!p.inside||!b.info.enterable||b.cls==='junkyard0'||!b.mod.ruined){addLog('There is nothing here that can be repaired.','sys');renderAll();return;}
     if(!hasSkill('construction')){addLog('You need Construction to repair anything.','sys');renderAll();return;}
@@ -3328,20 +3507,9 @@ renderAll();
     if(!gameState.settings.infiniteAP && p.ap<cost){addLog('Repairing this building requires '+cost+' AP because it has been ruined for '+days+' in-game day(s).','sys');renderAll();return;}
     if(!spendAP(cost))return;
     p.inventory.splice(i,1);b.mod.ruined=false;b.mod.ransacks=0;b.mod.barricade=0;delete b.mod.ruinedAtDay;
-    gainXP(1);addLog('You repair the building with your Toolbox ('+cost+' AP). (+1 XP)','heal');advanceWorldTurn(1,true);renderAll();
+    gainXP(1);addLog('You repair the building with your Toolbox ('+cost+' AP). (+1 XP)','heal');advanceWorldTurn(1, "action");
   };
 
-  // Track player kills and revives. Kills are credited only on the finishing blow.
-  const oldAttack=window.attackNPC;
-  window.attackNPC=function(id,mode){
-    const p=gameState.player,n=gameState.npcs.find(x=>x.id===id),before=n?{faction:n.faction,hp:n.hp,prone:n.prone}:null;
-    oldAttack(id,mode);
-    if(!n||!before)return;
-    const st=ensureStats(p);
-    if(before.faction==='human'&&n.faction==='zombie'&&n.prone)st.survivorsKilled++;
-    else if(before.faction==='zombie'&&!before.prone&&n.prone)st.zombiesKilled++;
-    saveMasterStore();
-  };
   const oldUseItem=window.useItem;
   window.useItem=function(idx,target){
     const p=gameState.player,it=p.inventory[idx],z=it&&it.name==='Revivification Syringe'?(target&&target!=='self'?gameState.npcs.find(n=>n.id===target):gameState.npcs.find(n=>n.x===p.x&&n.y===p.y&&n.inside===p.inside&&n.faction==='zombie')):null;
@@ -3349,13 +3517,6 @@ renderAll();
     oldUseItem(idx,target);
     if(wasZombie&&z.faction==='human'){ensureStats(p).revivesGiven++;saveMasterStore();}
   };
-  const oldAdvance=advanceWorldTurn;
-  advanceWorldTurn=function(ticks=1,silent=false){
-    const p=gameState.player,wasProne=!!p.prone;
-    oldAdvance(ticks,silent);
-    if(!wasProne&&p.prone){ensureStats(p).deaths++;if(p.startedAsZombie&&p.firstDied===undefined)p.firstDied='during the early outbreaks';saveMasterStore();}
-  };
-
   // Character name in the status sentence uses the classic #f99 pink.
   const statusStyle=document.createElement('style');statusStyle.textContent='#status-box a,#status-box a b{color:#f99!important}';document.head.appendChild(statusStyle);
 
@@ -3402,10 +3563,10 @@ renderAll();
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(box&&p.inside&&!p.isZombie&&b.mod.ruined&&b.cls!=='junkyard0'&&hasSkill('construction')&&p.inventory.some(i=>i.name==='Toolbox')){
       if(!Number.isFinite(b.mod.ruinedAtDay)){
-        b.mod.ruinedAtDay=dayNow();
+        b.mod.ruinedAtDay=worldDay();
         saveMasterStore();
       }
-      const days=Math.max(0,dayNow()-b.mod.ruinedAtDay),cost=days+1;
+      const days=Math.max(0,worldDay()-b.mod.ruinedAtDay),cost=days+1;
       const btn=Array.from(box.querySelectorAll('button')).find(x=>x.textContent.includes('Repair building'));
       if(btn)btn.textContent='Repair building ('+cost+' AP, ruined '+days+' day'+(days===1?'':'s')+')';
     }
@@ -3445,29 +3606,8 @@ renderAll();
     if(p.inside&&p.isZombie===false&&hasSkill('free_running')&&d.info.enterable&&d.mod.barricade>=9){addLog('That building is heavily barricaded or worse; you cannot free-run inside.','sys');renderAll();return;}
     return oldMove(x,y);
   };
-  // Keep NPC reinforcement below the heavily barricaded threshold.
-  const baseAdvance=advanceWorldTurn;
-  advanceWorldTurn=function(ticks=1,silent=false){
-    const before=gameState.worldTick||0;
-    baseAdvance(ticks,silent);
-    for(const npc of gameState.npcs){
-      if(npc.faction!=='human'||npc.behavior!=='barricader'||!npc.inside)continue;
-      const b=getBlockState(npc.x,npc.y);
-      if(!b.mod._npcCadePatched && b.mod.barricade>=9)b.mod._npcCadePatched=true;
-    }
-  };
   // Split combat records by the faction the character was in at the time.
   const ensure=ch=>{ch.stats=ch.stats||{};for(const k of ['survivorsKilled','zombiesKilled','survivorsKilledAsSurvivor','zombiesKilledAsSurvivor','survivorsKilledAsZombie','zombiesKilledAsZombie','revivesGiven','deaths'])if(!Number.isFinite(ch.stats[k]))ch.stats[k]=0;return ch.stats;};
-  const oldAtk=window.attackNPC;
-  window.attackNPC=function(id,mode){
-    const p=gameState.player,n=gameState.npcs.find(q=>q.id===id),before=n?{faction:n.faction,prone:n.prone}:null,wasZombie=!!p.isZombie;
-    oldAtk(id,mode);
-    if(!n||!before)return;
-    const st=ensure(p);
-    if(before.faction==='human'&&n.faction==='zombie'&&n.prone){st.survivorsKilled++;st[wasZombie?'survivorsKilledAsZombie':'survivorsKilledAsSurvivor']++;}
-    else if(before.faction==='zombie'&&!before.prone&&n.prone){st.zombiesKilled++;st[wasZombie?'zombiesKilledAsZombie':'zombiesKilledAsSurvivor']++;}
-    saveMasterStore();
-  };
   const oldProf=inspectPlayerProfile;
   inspectPlayerProfile=function(){
     const p=gameState.player,st=ensure(p),skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
@@ -3524,7 +3664,7 @@ renderAll();
         const chance=20;
         if(Math.random()*100<chance){b.mod.barricade=Math.max(0,b.mod.barricade-1);addLog('You use your crowbar to weaken the barricades (20% chance). '+BARRICADE_NAMES[b.mod.barricade]+'.','combat');}
         else addLog('Your crowbar attack fails to damage the barricades (20% chance).','normal');
-        advanceWorldTurn(1,true);renderAll();return;
+        advanceWorldTurn(1, "action");return;
       }
     }
     return humanCadeBase();
@@ -3545,7 +3685,7 @@ renderAll();
       if(Math.random()<0.18){const itemName=pool[Math.floor(Math.random()*pool.length)];p.inventory.push({name:itemName});addLog('Searching '+b.name+', you find a '+itemName+'!','heal');}
       else addLog('You search the park, but find nothing of use.','normal');
     }
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   const renderBase=renderAll;
   renderAll=function(){
@@ -3563,7 +3703,7 @@ renderAll();
     if(!spendAP(1))return;
     b.mod.christmasTree=false;b.mod.christmasTreeTaken=true;p.inventory.push({name:'Christmas Tree'});
     addLog('You fell the Christmas Tree with your Fire Axe and take it with you.','heal');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   // Convert a stale inventory item definition gracefully for older saves.
   renderAll();
@@ -3781,12 +3921,11 @@ renderAll();
       if(!spendAP(1))return;
       pl.x=nx;pl.y=ny;pl.inside=!!dest.info.enterable;
       addLog(dest.info.enterable?'You free-run directly into '+dest.name+', bypassing all street-level barricades.':'You free-run out of '+from.name+' and drop onto the street.','normal');
-      advanceWorldTurn(1,true);renderAll();return;
+      advanceWorldTurn(1, "action");return;
     }
     return priorMove(nx,ny);
   };
   // Correct infection: only a successful bite from a zombie with Infectious Bite infects.
-  const priorAdvance=advanceWorldTurn;
   // The player's own bite path already checks this skill. NPC attacks must do the same.
   const npcInfectionGuard=()=>{
     for(const n of gameState.npcs||[]){if(n.faction!=='zombie')continue;if(!Array.isArray(n.skills))n.skills=[];}
@@ -3852,7 +3991,7 @@ renderAll();
   // Click targets for both the pink character name and Profile link.
   document.addEventListener('click',ev=>{const a=ev.target&&ev.target.closest?ev.target.closest('a'):null;if(!a)return;if(a.textContent.trim()==='Profile'||a.closest('#status-box')){ev.preventDefault();ev.stopImmediatePropagation();window.openModal('modal-profile');}},true);
   // Scent Death survey: show counts of standing zombies and bodies in a five-block radius.
-  window.scentDeathSurvey=function(){const pl=gameState.player;if(!pl.isZombie||!hasSkill('scent_death'))return;if(!spendAP(1))return;const chars=gameState.npcs.filter(n=>Math.abs(n.x-pl.x)+Math.abs(n.y-pl.y)<=5),z=chars.filter(n=>n.faction==='zombie'&&!n.prone).length,b=chars.filter(n=>n.prone).length;addLog('Scent Death survey (within five blocks): '+z+' standing zombies and '+b+' dead bodies.','sys');advanceWorldTurn(1,true);renderAll();};
+  window.scentDeathSurvey=function(){const pl=gameState.player;if(!pl.isZombie||!hasSkill('scent_death'))return;if(!spendAP(1))return;const chars=gameState.npcs.filter(n=>Math.abs(n.x-pl.x)+Math.abs(n.y-pl.y)<=5),z=chars.filter(n=>n.faction==='zombie'&&!n.prone).length,b=chars.filter(n=>n.prone).length;addLog('Scent Death survey (within five blocks): '+z+' standing zombies and '+b+' dead bodies.','sys');advanceWorldTurn(1, "action");};
   // Knife is available in schools, hotels/motels, junkyards and mall stores.
   for(const key of ['school0','hotel0','junkyard0','mall0'])if(CLASS_META[key]&&!CLASS_META[key].loot.includes('Knife'))CLASS_META[key].loot.push('Knife');
   if(ITEMS_INFO.Knife){ITEMS_INFO.Knife.acc=25;ITEMS_INFO.Knife.dmg=2;}
@@ -3884,7 +4023,7 @@ renderAll();
     if(!contacts.length){addLog('You cannot sense a recent survivor trail.','sys');renderAll();return;}
     if(!spendAP(1))return;
     addLog('Scent Trail: '+contacts.map(x=>x.n.name+' is now at ['+x.n.x+', '+x.n.y+']').join('; ')+'.','sys');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   window.useFeedingGroan=function(){
     const pl=gameState.player;if(!pl.isZombie||!hasSkill('feeding_groan'))return;
@@ -3892,13 +4031,13 @@ renderAll();
     if(!count){addLog('There is no survivor here to answer your feeding groan.','sys');renderAll();return;}
     if(!spendAP(1))return;
     const distance=Math.min(6,Math.max(1,count));gameState.lastZombieSound={type:'feeding groan',x:pl.x,y:pl.y,radius:distance,tick:gameState.worldTick};
-    addLog('You emit a feeding groan. Its moans carry up to '+distance+' blocks.','combat');advanceWorldTurn(1,true);renderAll();
+    addLog('You emit a feeding groan. Its moans carry up to '+distance+' blocks.','combat');advanceWorldTurn(1, "action");
   };
   window.useBellow=function(){
     const pl=gameState.player;if(!pl.isZombie||!hasSkill('bellow'))return;
     if(!spendAP(1))return;
     gameState.lastZombieSound={type:'bellow',x:pl.x,y:pl.y,radius:20,tick:gameState.worldTick};
-    addLog('You let out a terrifying bellow, audible up to twenty blocks away.','combat');advanceWorldTurn(1,true);renderAll();
+    addLog('You let out a terrifying bellow, audible up to twenty blocks away.','combat');advanceWorldTurn(1, "action");
   };
   const baseRender=renderAll;
   renderAll=function(){
@@ -3931,7 +4070,7 @@ renderAll();
     if(!hasSkill('scout_safehouse')||!pl.inside||!sh||pl.x!==sh.x||pl.y!==sh.y||sh.scouted)return;
     if(!spendAP(30))return;
     sh.scouted=true;addLog('You spend 30 AP scouting and memorising your safehouse layout. Future AP-costing actions here have a 10% chance to cost no AP until you die or the building is ruined.','sys');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   const baseRender=renderAll;
   renderAll=function(){
@@ -3985,7 +4124,7 @@ renderAll();
   window.installGeneratorHere=function(){
     const p=player(),b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Portable Generator');
     if(!p.inside||p.isZombie||i<0||b.mod.generator){addLog('You must be inside a building with a Portable Generator to install it.','sys');renderAll();return;}
-    if(!spendAP(1))return;b.mod.generator=true;b.mod.fuel=0;b.mod.lastFuelDay=Math.floor((gameState.worldTick||0)/50);
+    if(!spendAP(1))return;b.mod.generator=true;b.mod.fuel=0;b.mod.lastFuelDay=worldDay();
     p.inventory.splice(i,1);gainXP(5);addLog('You install the generator. It must be refuelled before it can power equipment.','heal');renderAll();
   };
   window.installRadioHere=function(){
@@ -4118,7 +4257,7 @@ renderAll();
       gainXP(1);
       addLog('You successfully reinforce the barricades. '+(BARRICADE_NAMES[b.mod.barricade]||'The barricades are reinforced.')+' (+1 XP)','normal');
     }else addLog('Your attempt to reinforce the barricades fails; the materials do not hold.','sys');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
   barricadeBuilding=window.barricadeBuilding;
 
@@ -4203,7 +4342,7 @@ renderAll();
         const from=b.name;p.x=nx;p.y=ny;
         p.inside=!!(!p.isZombie&&hasSkill('free_running')&&dest.info.enterable);
         addLog(p.inside?'You free-run directly from '+from+' into '+dest.name+'.':'You climb out past the heavy barricades and move to '+dest.name+'.','normal');
-        advanceWorldTurn(1,true);renderAll();return;
+        advanceWorldTurn(1, "action");return;
       }
     }
     return oldMove(nx,ny);
@@ -4262,26 +4401,8 @@ renderAll();
     p.inventory.splice(idx,1);
     gameState.lastFlareSignal={x:p.x,y:p.y,tick:gameState.worldTick||0,expires:(gameState.worldTick||0)+5,radius:10,source:p.name};
     addLog('You fire a flare high into the sky. Its bright signal is visible across ten blocks and may draw survivors and zombies.','radio');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
-  const priorAdvance=advanceWorldTurn;
-  advanceWorldTurn=function(turns,allowNpc){
-    const result=priorAdvance(turns,allowNpc);
-    const sig=gameState.lastFlareSignal;
-    if(sig&&(gameState.worldTick||0)<=sig.expires){
-      for(const n of gameState.npcs||[]){
-        if(n.idleOut)continue;
-        const dx=sig.x-n.x,dy=sig.y-n.y,dist=Math.abs(dx)+Math.abs(dy);
-        if(dist>0&&dist<=sig.radius){
-          if(Math.abs(dx)>=Math.abs(dy)&&dx)n.x+=Math.sign(dx);
-          else if(dy)n.y+=Math.sign(dy);
-          n.inside=false;
-        }
-      }
-    }else if(sig){gameState.lastFlareSignal=null;}
-    return result;
-  };
-
   // Add the signal action after all older action-panel renderers have run.
   const flareRender=renderAll;
   renderAll=function(){
@@ -4354,7 +4475,7 @@ renderAll();
     b.mod.ransacks=(b.mod.ransacks||0)+1;gainXP(1);
     if(b.mod.ransacks>=5){b.mod.ruined=true;b.mod.generator=false;b.mod.fuel=0;b.mod.transceiver=false;addLog('You complete the fifth ransack. The building is ruined. (+1 XP)','combat');}
     else addLog('You ransack the building ('+b.mod.ransacks+'/5). (+1 XP)','combat');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
 
   // Status displays current HP, not maximum HP, for zombies and prone bodies.
@@ -4381,7 +4502,6 @@ renderAll();
   ITEMS_INFO['Crowbar'].acc=20;
   const originalHasSkill=hasSkill;
   const originalAttack=attackNPC;
-  let combatTickCounter=0;
   attackNPC=function(npcId,weaponMode){
     const pl=p(),target=gameState.npcs.find(n=>n.id===npcId);
     if(!target){return originalAttack(npcId,weaponMode);}
@@ -4397,31 +4517,18 @@ renderAll();
       const oldAcc=ITEMS_INFO.Crowbar.acc;
       ITEMS_INFO.Crowbar.acc=20;
       hasSkill=function(id){return id==='hand_to_hand'?false:originalHasSkill(id);};
-      try{
-        const realAdvance=advanceWorldTurn;
-        advanceWorldTurn=function(ticks=1,silent=false){
-          combatTickCounter++;
-          if(combatTickCounter%3===0)return realAdvance(ticks,silent);
-        };
-        try{return originalAttack(npcId,weaponMode);}finally{advanceWorldTurn=realAdvance;}
-      }finally{hasSkill=originalHasSkill;ITEMS_INFO.Crowbar.acc=oldAcc;}
+      try{return originalAttack(npcId,weaponMode);}
+      finally{hasSkill=originalHasSkill;ITEMS_INFO.Crowbar.acc=oldAcc;}
     }
-    const realAdvance=advanceWorldTurn;
-    advanceWorldTurn=function(ticks=1,silent=false){
-      combatTickCounter++;
-      if(combatTickCounter%3===0)return realAdvance(ticks,silent);
-    };
-    try{return originalAttack(npcId,weaponMode);}finally{advanceWorldTurn=realAdvance;}
+    return originalAttack(npcId,weaponMode);
   };
 
   // Keep the selected target across rerenders and continue attacking that target
   // until it is prone, dead, changes faction, or leaves the current location.
   const targetRender=renderAll;
-  const knownNpcIds=new Set((gameState.npcs||[]).map(n=>n.id));
   function ensureUniqueNpcNames(){
     const seen=new Set();
     (gameState.npcs||[]).forEach(n=>{
-      if(!knownNpcIds.has(n.id)){n.level=Math.max(1,Number(gameState.settings.npcStartLevel||1));knownNpcIds.add(n.id);}
       const base=String(n.name||'Survivor').trim()||'Survivor';let name=base,k=2;while(seen.has(name.toLowerCase()))name=base+' '+(k++);n.name=name;seen.add(name.toLowerCase());
     });
   }
@@ -4450,25 +4557,11 @@ renderAll();
       const pl=p();
       const replacement=gameState.npcs.find(q=>q.id!==id&&!q.prone&&q.hp>0&&q.x===pl.x&&q.y===pl.y&&q.inside===pl.inside);
       pl.attackTargetId=replacement?replacement.id:null;
-      renderAll();
+      if (!result) renderAll();
     }
     return result;
   };
 
-  // Record survivors who attack or otherwise share a location with the zombie player.
-  const originalAdvance=advanceWorldTurn;
-  advanceWorldTurn=function(ticks=1,silent=false){
-    const pl=p();
-    if(pl.isZombie&&!pl.prone){
-      pl.scentContacts=pl.scentContacts||[];
-      gameState.npcs.filter(n=>n.faction==='human'&&!n.prone&&n.x===pl.x&&n.y===pl.y&&n.inside===pl.inside).forEach(n=>{
-        let c=pl.scentContacts.find(q=>q.id===n.id);
-        if(!c){c={id:n.id,x:n.x,y:n.y,inside:n.inside,tick:gameState.worldTick};pl.scentContacts.push(c);}
-        c.x=n.x;c.y=n.y;c.inside=n.inside;c.tick=gameState.worldTick;
-      });
-    }
-    return originalAdvance(ticks,silent);
-  };
   if(typeof window.scentTrailSurvey==='function'){
     window.scentTrailSurvey=function(){
       const pl=p();if(!pl.isZombie||!hasSkill('scent_trail'))return;
@@ -4478,7 +4571,7 @@ renderAll();
       const directions=(a,b)=>{const dx=b.x-a.x,dy=b.y-a.y;if(!dx&&!dy)return 'has not moved';const vertical=dy<0?'north':dy>0?'south':'';const horizontal=dx<0?'west':dx>0?'east':'';return 'moved '+(vertical&&horizontal?vertical+'-'+horizontal:vertical||horizontal);};
       addLog('Scent Trail: '+contacts.map(({c,n})=>{const where=getBlockState(n.x,n.y);return n.name+' '+directions(c,n)+' and is '+(n.inside?'hiding inside ':'outside ')+where.name+' in '+getSuburbName(n.x,n.y)+' ['+n.x+', '+n.y+']';}).join('; ')+'.','sys');
       contacts.forEach(({c,n})=>{c.x=n.x;c.y=n.y;c.inside=n.inside;c.tick=gameState.worldTick;});
-      originalAdvance(1,true);renderAll();
+      advanceWorldTurn(1, "action");
     };
   }
 
@@ -4527,15 +4620,11 @@ renderAll();
     gameState.npcs.forEach(n=>n.level=1);
     gameState.settings.npcStartLevel=1;gameState.settings.npcLevelsInitialized=true;gameState.settings.npcLastLevelTick=gameState.worldTick||0;
   }
-  if(!gameState.settings.playerLevelInitialized){p().level=1;gameState.settings.playerLevelInitialized=true;gameState.settings.playerLastLevelTick=gameState.worldTick||0;}
-  // Character level now advances with world time rather than counting purchased skills.
-  normalizePlayerLevel=function(){if(!Number.isFinite(p().level)||p().level<1)p().level=1;};
-  normalizePlayerLevel();
   const oldCreateFresh=createFreshGameState;
   createFreshGameState=function(...args){
     const fresh=oldCreateFresh(...args);
-    fresh.settings=fresh.settings||{};fresh.settings.npcStartLevel=1;fresh.settings.npcLevelsInitialized=true;fresh.settings.npcLastLevelTick=fresh.worldTick||0;fresh.settings.playerLevelInitialized=true;fresh.settings.playerLastLevelTick=fresh.worldTick||0;
-    fresh.player.level=1;(fresh.npcs||[]).forEach(n=>n.level=1);
+    fresh.settings.npcStartLevel=1;fresh.settings.npcLevelsInitialized=true;fresh.settings.npcLastLevelTick=fresh.worldTick;
+    fresh.npcs.forEach(n=>n.level=1);
     return fresh;
   };
   const oldSettingsRender=renderSettingsModal;
@@ -4551,15 +4640,6 @@ renderAll();
     const val=Math.max(1,Math.min(50,Number(document.getElementById('npc-start-level')?.value||1)));
     gameState.settings.npcStartLevel=val;gameState.npcs.forEach(n=>n.level=val);gameState.settings.npcLastLevelTick=gameState.worldTick||0;
     saveMasterStore();addLog('AI characters now start at Level '+val+'.','sys');renderAll();renderSettingsModal();
-  };
-  const oldAdvanceForLevels=advanceWorldTurn;
-  advanceWorldTurn=function(ticks=1,silent=false){
-    const before=Number(gameState.worldTick||0),result=oldAdvanceForLevels(ticks,silent),after=Number(gameState.worldTick||0);
-    const last=Number(gameState.settings.npcLastLevelTick||0),gained=Math.max(0,Math.floor(after/20)-Math.floor(last/20));
-    if(gained){gameState.npcs.forEach(n=>n.level=Math.min(50,Number(n.level||1)+gained));gameState.settings.npcLastLevelTick=after;}
-    const playerLast=Number(gameState.settings.playerLastLevelTick||0),playerGained=Math.max(0,Math.floor(after/20)-Math.floor(playerLast/20));
-    if(playerGained){p().level=Math.min(50,Number(p().level||1)+playerGained);gameState.settings.playerLastLevelTick=after;}
-    return result;
   };
   saveMasterStore();
   renderAll();
@@ -4588,7 +4668,7 @@ renderAll();
     if(!spendAP(1))return;
     ch.inside=false;
     addLog('You step outside onto the street.','normal');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
 
   window.movePlayer=function(nx,ny){
@@ -4606,7 +4686,7 @@ renderAll();
       if(!spendAP(1))return;
       ch.x=nx;ch.y=ny;ch.inside=!!dest.info.enterable;
       addLog(dest.info.enterable?'You free-run directly from '+from.name+' into '+dest.name+', bypassing all barricades.':'You free-run out of '+from.name+' and drop onto the street.','normal');
-      advanceWorldTurn(1,true);renderAll();return;
+      advanceWorldTurn(1, "action");return;
     }
 
     // Without Free Running, HB or stronger prevents stepping straight outside;
@@ -4617,7 +4697,7 @@ renderAll();
       if(!spendAP(1))return;
       ch.x=nx;ch.y=ny;ch.inside=false;
       addLog('You climb out past the heavy barricades and move to '+dest.name+'.','normal');
-      advanceWorldTurn(1,true);renderAll();return;
+      advanceWorldTurn(1, "action");return;
     }
 
     // Below HB, ordinary movement first steps outside, then moves to the
@@ -4630,7 +4710,7 @@ renderAll();
     if(!spendAP(cost)){renderAll();return;}
     ch.x=nx;ch.y=ny;ch.inside=false;
     addLog('You move to '+dest.name+' ['+nx+', '+ny+'] in '+getSuburbName(nx,ny)+'.','normal');
-    advanceWorldTurn(1,true);renderAll();
+    advanceWorldTurn(1, "action");
   };
 
   // Base knife chance is 20%. Hand-to-Hand adds 15%; Knife Combat adds
@@ -4712,19 +4792,6 @@ renderAll();
   }
   enforceAllUniqueHandles();
 
-  // Throttle AI movement/actions during player-initiated turns so NPCs don't flee/swarm immediately
-  const origAdvance = advanceWorldTurn;
-  advanceWorldTurn = function (ticks = 1, silent = false) {
-    if (silent) {
-      gameState._aiThrottleCounter = (gameState._aiThrottleCounter || 0) + 1;
-      if (gameState._aiThrottleCounter % 4 !== 0) {
-        gameState.worldTick = (gameState.worldTick || 1) + ticks;
-        return;
-      }
-    }
-    return origAdvance(ticks, silent);
-  };
-
   // 2. JUNKYARDS, ZOO BUILDINGS, CHURCHES & CATHEDRALS (DOORLESS / FENCED RULES)
   const isJunkyard = b => !!b && b.cls === 'junkyard0';
   const isZoo = b => !!b && (b.cls === 'zoo0' || b.cls === 'zoo1');
@@ -4789,8 +4856,7 @@ renderAll();
         } else {
           addLog(`You attempt to free-run into the ruined ${dest.name}, but lose your footing and tumble safely onto the street outside.`, 'normal');
         }
-        advanceWorldTurn(1, true);
-        renderAll();
+        advanceWorldTurn(1, "action");
         return;
       }
     }
@@ -4840,8 +4906,7 @@ renderAll();
     } else {
       addLog(`You search the ${store.label} in ${b.name}, but find nothing of use.`, 'normal');
     }
-    advanceWorldTurn(1, true);
-    renderAll();
+    advanceWorldTurn(1, "action");
   };
 
   // 5. DEFAULT GROUP = NONE, CLASS CATEGORY IN PROFILE, ACCURATE COMBAT STATS
@@ -4892,26 +4957,6 @@ renderAll();
     if (!wasZombie) {
       ensureCombatStats(p).deaths++;
     }
-  };
-
-  const prevAttackForStats = window.attackNPC;
-  window.attackNPC = function (id, mode) {
-    const p = pl();
-    const n = (gameState.npcs || []).find(q => q.id === id);
-    const snap = n ? { faction: n.faction, prone: !!n.prone, hp: n.hp } : null;
-    const asZombie = !!p.isZombie;
-    const res = prevAttackForStats(id, mode);
-    if (n && snap && snap.hp > 0 && !snap.prone && n.prone) {
-      const st = ensureCombatStats(p);
-      if (snap.faction === 'human') {
-        if (asZombie) st.survivorsKilledAsZombie++;
-        else st.survivorsKilledAsSurvivor++;
-      } else if (snap.faction === 'zombie') {
-        if (asZombie) st.zombiesKilledAsZombie++;
-        else st.zombiesKilledAsSurvivor++;
-      }
-    }
-    return res;
   };
 
   const prevUseForStats = window.useItem;
@@ -5165,7 +5210,7 @@ renderAll();
       panel.style.cssText = 'margin-top:9px;padding:9px;border:1px solid #777;';
       card.appendChild(panel);
     }
-    const interval = Math.max(1000, Math.min(2147483000, Number(gameState.settings.autoTickInterval) || 12000));
+    const interval = autoTurnDelay();
     const itemNames = Object.keys(ITEMS_INFO || {}).filter(n => n !== 'Christmas Tree').sort((a,b)=>a.localeCompare(b));
     const discard = new Set(player().autoDiscardItems || []);
     panel.innerHTML =
@@ -5180,21 +5225,16 @@ renderAll();
   };
   window.setUrbanSetting = function (key, value) {
     ensureSettings(); gameState.settings[key] = value; saveMasterStore(); renderAll();
-    if (key === 'autoTick' && typeof window.restartUrbanAutoTimer === 'function') window.restartUrbanAutoTimer();
+    if (key === "autoTick") restartUrbanAutoTimer();
   };
   window.applyUrbanTickInterval = function () {
     const input = document.getElementById('urban-tick-interval');
     const seconds = Math.max(1, Math.min(2147483, Math.floor(Number(input?.value) || 12)));
     gameState.settings.autoTickInterval = seconds * 1000;
     saveMasterStore();
-    if (typeof window.restartUrbanAutoTimer === 'function') window.restartUrbanAutoTimer();
+    restartUrbanAutoTimer();
     addLog('Automatic world simulation interval set to '+seconds+' second'+(seconds===1?'':'s')+'.','sys');
     renderSettingsModal(); renderAll();
-  };
-  const previousSetOpt = setOpt;
-  setOpt = function (key, value) {
-    previousSetOpt(key, value);
-    if (key === 'autoTick' && typeof window.restartUrbanAutoTimer === 'function') window.restartUrbanAutoTimer();
   };
 
   // Preserve the 99% exception: an item may take encumbrance above 100%;
@@ -5256,28 +5296,6 @@ renderAll();
     }
   };
 
-  // Enforce the junkyard fence for simulated zombies as well as player movement.
-  const previousAdvance = advanceWorldTurn;
-  advanceWorldTurn = function (ticks=1, silent=false) {
-    const before = new Map((gameState.npcs||[]).map(n=>[n.id,{x:n.x,y:n.y,inside:!!n.inside}]));
-    const playerWasProne = !!player().prone;
-    const priorDeaths = Number(player().stats?.deaths || 0);
-    const result = previousAdvance(ticks,silent);
-    if (!playerWasProne && player().prone) { player().stats = player().stats || {}; player().stats.deaths = priorDeaths + 1; }
-    for (const npc of (gameState.npcs||[])) {
-      if (npc.faction !== 'zombie') continue;
-      const b = getBlockState(npc.x,npc.y);
-      if (b.cls === 'junkyard0' && !b.mod.fenceCut && npc.inside) {
-        npc.inside = false;
-        const old = before.get(npc.id);
-        if (old && (old.x !== npc.x || old.y !== npc.y)) { npc.x=old.x; npc.y=old.y; }
-      }
-    }
-    return result;
-  };
-
-  // Combat counters: normalize older overlapping wrappers so each finishing blow
-  // contributes exactly one count from this point forward.
   const statKeys = ['survivorsKilled','zombiesKilled','survivorsKilledAsSurvivor','zombiesKilledAsSurvivor','survivorsKilledAsZombie','zombiesKilledAsZombie','revivesGiven','deaths'];
   const ensureStats = ch => {
     ch.stats = ch.stats || {};
@@ -5287,17 +5305,19 @@ renderAll();
   const previousAttack = attackNPC;
   attackNPC = function (id, mode) {
     const ch=player(), target=(gameState.npcs||[]).find(n=>n.id===id), before=target?{faction:target.faction,prone:!!target.prone,hp:Number(target.hp||0)}:null;
-    const st=ensureStats(ch), snap={}; for(const k of statKeys)snap[k]=st[k];
+    const st=ensureStats(ch);
     const wasZombie=!!ch.isZombie;
     const result=previousAttack(id,mode);
+    if (!result) return result;
+
     let key=null;
     if(target&&before&&!before.prone&&before.hp>0&&target.prone){
       if(before.faction==='human')key=wasZombie?'survivorsKilledAsZombie':'survivorsKilledAsSurvivor';
       else if(before.faction==='zombie')key=wasZombie?'zombiesKilledAsZombie':'zombiesKilledAsSurvivor';
     }
-    for(const k of statKeys)st[k]=snap[k];
     if(key){st[key]++; if(key.startsWith('survivorsKilled'))st.survivorsKilled++; else st.zombiesKilled++;}
-    saveMasterStore(); return result;
+    advanceWorldTurn(1, "combat");
+    return result;
   };
   const previousUseItem = useItem;
   useItem = function (idx,targetId=null) {
@@ -5406,12 +5426,10 @@ renderAll();
   switchSaveSlot = function (...args) {
     const result = previousSwitchSlot(...args);
     ensureSettings(); saveMasterStore();
-    if (typeof window.restartUrbanAutoTimer==='function') window.restartUrbanAutoTimer();
+    restartUrbanAutoTimer();
     return result;
   };
 
-  // Apply settings to the active slot, and keep the auto scheduler in sync.
-  if (typeof window.restartUrbanAutoTimer==='function') window.restartUrbanAutoTimer();
   saveMasterStore();
   renderAll();
 })();
@@ -5423,50 +5441,7 @@ renderAll();
 (function () {
   'use strict';
 
-  const isSealedJunkyard = (x, y) => {
-    const b = getBlockState(x, y);
-    return !!b && b.cls === 'junkyard0' && !b.mod.fenceCut;
-  };
-
-  // Find the nearest adjacent non-junkyard tile. This also cleans up NPCs
-  // already saved on sealed junkyard coordinates by an earlier version.
-  function nearestSafeTile(x, y) {
-    for (let radius = 1; radius <= 3; radius++) {
-      const candidates = [];
-      for (let dx = -radius; dx <= radius; dx++) {
-        for (let dy = -radius; dy <= radius; dy++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
-          const nx = Math.max(0, Math.min(99, x + dx));
-          const ny = Math.max(0, Math.min(99, y + dy));
-          if (!isSealedJunkyard(nx, ny)) {
-            candidates.push({x:nx, y:ny, d:Math.abs(dx)+Math.abs(dy)});
-          }
-        }
-      }
-      if (candidates.length) {
-        candidates.sort((a,b) => a.d-b.d || a.y-b.y || a.x-b.x);
-        return candidates[0];
-      }
-    }
-    return {x, y};
-  }
-
-  function sanitizeSealedJunkyards() {
-    const p = gameState.player;
-    if (p && p.isZombie && p.inside && isSealedJunkyard(p.x, p.y)) {
-      p.inside = false;
-      addLog('The intact wire fence forces you back outside. Zombies cannot enter a sealed junkyard.', 'sys');
-    }
-    for (const npc of (gameState.npcs || [])) {
-      if (npc.faction !== 'zombie' || !isSealedJunkyard(npc.x, npc.y)) continue;
-      const safe = nearestSafeTile(npc.x, npc.y);
-      npc.x = safe.x;
-      npc.y = safe.y;
-      npc.inside = false;
-    }
-  }
-
-  // Run once at load and after every render so old saves and map displays are clean.
+  // Also repair loaded or switched-in saves before displaying them.
   sanitizeSealedJunkyards();
   const priorRender = renderAll;
   renderAll = function () {
@@ -5480,57 +5455,13 @@ renderAll();
     }
   };
 
-  // NPCs should travel occasionally, not drift to a new tile every few turns.
-  // Preserve combat, healing, barricading and other AI actions, but gate movement.
-  const priorAdvance = advanceWorldTurn;
-  advanceWorldTurn = function (ticks = 1, silent = false) {
-    const before = new Map((gameState.npcs || []).map(n => [n.id, {
-      x:n.x, y:n.y, inside:!!n.inside
-    }]));
-    const result = priorAdvance(ticks, silent);
-    const nowTick = Number(gameState.worldTick || 0);
-    for (const npc of (gameState.npcs || [])) {
-      const old = before.get(npc.id);
-      if (!old) continue;
-
-      const moved = npc.x !== old.x || npc.y !== old.y;
-      const changedInterior = !!npc.inside !== old.inside;
-      if (moved || changedInterior) {
-        // A small per-turn chance, with a minimum interval, makes movement
-        // less abrupt while retaining gradual city-wide activity.
-        const last = Number(npc._lastTravelTick ?? -1000);
-        const eligible = nowTick - last >= 4;
-        const allowTravel = eligible && Math.random() < 0.12;
-        if (!allowTravel) {
-          npc.x = old.x;
-          npc.y = old.y;
-          npc.inside = old.inside;
-        } else {
-          npc._lastTravelTick = nowTick;
-        }
-      }
-
-      // Final hard rule: no zombie may occupy a sealed junkyard tile,
-      // whether inside or outside, including after AI door-entry routines.
-      if (npc.faction === 'zombie' && isSealedJunkyard(npc.x, npc.y)) {
-        const safe = nearestSafeTile(npc.x, npc.y);
-        npc.x = safe.x;
-        npc.y = safe.y;
-        npc.inside = false;
-      }
-    }
-    sanitizeSealedJunkyards();
-    if (!silent) renderAll();
-    return result;
-  };
-
   // Existing saved NPCs may have stale movement timestamps; initialize without
   // changing their current positions.
   for (const npc of (gameState.npcs || [])) {
     if (npc._lastTravelTick == null) npc._lastTravelTick = Number(gameState.worldTick || 0);
   }
-  if (typeof saveMasterStore === 'function') saveMasterStore();
   renderAll();
+  restartUrbanAutoTimer();
 })();
 </script>
 

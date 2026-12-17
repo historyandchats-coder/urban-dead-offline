@@ -232,31 +232,36 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
   await t.test('attacking through the UI saves damage and records a finishing blow once', async () => {
     const result = await game.run(() => {
       const player = gameState.player;
-      const target = gameState.npcs.find(npc => npc.faction === 'zombie');
+      const [target, next] = gameState.npcs.filter(npc => npc.faction === 'zombie');
       Object.assign(player, { x: 43, y: 16, inside: true, ap: 50, inventory: [{ name: 'Knife' }], stats: {} });
       Object.assign(target, { x: player.x, y: player.y, inside: player.inside, hp: 3, prone: false });
-      gameState.npcs = [target];
+      Object.assign(next, { x: player.x, y: player.y, inside: player.inside, hp: 50, prone: false });
+      gameState.npcs = [target, next];
+      const initialTick = gameState.worldTick;
       renderAll();
-      const attack = () => {
-        document.getElementById('sel-target').value = target.id;
+      const attack = id => {
+        document.getElementById('sel-target').value = id;
         document.getElementById('sel-weapon').value = '0';
         document.querySelector('button[onclick^="attackNPC("]').click();
       };
       const originalRandom = Math.random;
       try {
         Math.random = () => 0;
-        attack();
+        attack(target.id);
         const afterHit = [target.hp, player.ap, player.stats.zombiesKilled];
-        attack();
+        attack(target.id);
+        const afterKill = [target.hp, target.prone, player.ap, gameState.worldTick - initialTick];
+        attack(next.id);
         const persisted = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY)).slots[masterStore.activeSlotId];
-        return { afterHit, afterKill: [target.hp, target.prone, player.ap],
+        return { afterHit, afterKill, thirdAttackTurns: persisted.worldTick - initialTick,
           savedCounters: [persisted.player.stats.zombiesKilled, persisted.player.stats.zombiesKilledAsSurvivor] };
       } finally {
         Math.random = originalRandom;
       }
     });
     assert.deepEqual(result.afterHit, [1, 49, 0]);
-    assert.deepEqual(result.afterKill, [0, true, 48]);
+    assert.deepEqual(result.afterKill, [0, true, 48, 0]);
+    assert.equal(result.thirdAttackTurns, 1);
     assert.deepEqual(result.savedCounters, [1, 1]);
     assert.deepEqual(game.exceptions, []);
   });
@@ -301,6 +306,125 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
     assert.match(result.unpowered[2], /too dark to repair/);
     assert.deepEqual(result.powered, [false, 0, 0]);
     assert.equal(result.savedRuin, false);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('generators use fuel at the same turn for movement, manual, and automatic time', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      Object.assign(player, { x: 43, y: 16, inside: false, isZombie: false, prone: false, ap: 50 });
+      gameState.npcs = [];
+      gameState.worldTick = 249;
+      gameState._aiThrottleCounter = 0;
+      Object.assign(getBlockState(43, 16).mod, { generator: true, fuel: 2, lastFuelDay: 0 });
+      renderAll();
+      const initial = structuredClone(gameState);
+      const tickOnce = () => document.querySelector('button[onclick="advanceWorldTurn(1)"]').click();
+
+      const run = turn => {
+        gameState = structuredClone(initial);
+        renderAll();
+        turn();
+        const saved = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY)).slots[masterStore.activeSlotId];
+        return [saved.worldTick, saved.blockMods['43,16'].fuel, saved.blockMods['43,16'].lastFuelDay,
+          saved.logs.filter(entry => entry.text.includes('A generator at [43,16] used fuel')).length];
+      };
+
+      const manual = run(tickOnce);
+      const move = run(() => document.getElementById('city-grid-body').rows[1].cells[2].click());
+      const auto = run(() => {
+        const originalSetTimeout = window.setTimeout;
+        const originalClearTimeout = window.clearTimeout;
+        let scheduledTurn;
+        try {
+          window.setTimeout = callback => { scheduledTurn = callback; return 1; };
+          window.clearTimeout = () => { scheduledTurn = undefined; };
+          setOpt('autoTick', true);
+          scheduledTurn();
+          setOpt('autoTick', false);
+        } finally {
+          window.setTimeout = originalSetTimeout;
+          window.clearTimeout = originalClearTimeout;
+        }
+      });
+
+      gameState = structuredClone(initial);
+      gameState.worldTick = 49;
+      const legacyGenerator = getBlockState(43, 16).mod;
+      delete legacyGenerator.lastFuelDay;
+      tickOnce();
+      const legacyStart = [legacyGenerator.fuel, legacyGenerator.lastFuelDay];
+      document.querySelector('button[onclick="advanceWorldTurn(5)"]').click();
+      const legacyEarlyFuel = legacyGenerator.fuel;
+      gameState.worldTick = 249;
+      tickOnce();
+      const legacyDue = [legacyGenerator.fuel, legacyGenerator.lastFuelDay];
+      return { manual, move, auto, legacyStart, legacyEarlyFuel, legacyDue };
+    });
+    assert.deepEqual(result.manual, [250, 1, 5, 1]);
+    assert.deepEqual(result.move, result.manual);
+    assert.deepEqual(result.auto, result.manual);
+    assert.deepEqual(result.legacyStart, [2, 0]);
+    assert.equal(result.legacyEarlyFuel, 2);
+    assert.deepEqual(result.legacyDue, [1, 5]);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('Pass 5 Turns matches five single turns and renders and saves only once', async () => {
+    const result = await game.run(() => {
+      Object.assign(gameState.player, { x: 50, y: 50, inside: false, isZombie: false,
+        prone: false, infected: false, hp: 50, stats: {} });
+      gameState.worldTick = 498;
+      gameState.logs = [];
+      gameState.settings.npcLastLevelTick = 480;
+      gameState.npcs = [
+        { id: 'turn-test-human', name: 'Test Survivor', faction: 'human', behavior: 'fighter',
+          weapon: 'Pistol', x: 52, y: 50, inside: false, hp: 50, maxHp: 50, level: 1, _lastTravelTick: 490 },
+        { id: 'turn-test-zombie', name: 'Test Zombie', faction: 'zombie', behavior: 'zombie',
+          weapon: 'Claws & Teeth', x: 50, y: 50, inside: false, hp: 50, maxHp: 50, level: 1, _lastTravelTick: 490 }
+      ];
+      gameState.lastFlareSignal = { x: 55, y: 50, radius: 10, tick: 496, expires: 501, source: 'Test' };
+      Object.assign(getBlockState(43, 16).mod, { generator: true, fuel: 3, lastFuelDay: 5 });
+      renderAll();
+      const initial = structuredClone(gameState);
+
+      const run = counts => {
+        gameState = structuredClone(initial);
+        let renders = 0;
+        let writes = 0;
+        const originalRender = renderAll;
+        const originalWrite = Storage.prototype.setItem;
+        const originalRandom = Math.random;
+        try {
+          renderAll = () => { renders++; originalRender(); };
+          Storage.prototype.setItem = function (...args) { writes++; return originalWrite.apply(this, args); };
+          Math.random = () => 0.05;
+          for (const count of counts) {
+            document.querySelector('button[onclick="advanceWorldTurn(' + count + ')"]').click();
+          }
+        } finally {
+          renderAll = originalRender;
+          Storage.prototype.setItem = originalWrite;
+          Math.random = originalRandom;
+        }
+        const saved = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY)).slots[masterStore.activeSlotId];
+        const { worldTick, npcs, player, lastFlareSignal, logs } = saved;
+        return { renders, writes, shownTick: document.getElementById('lbl-tick').textContent,
+          world: { worldTick, npcs, hp: player.hp, deaths: player.stats.deaths ?? 0,
+            lastFlareSignal, logs, fuel: saved.blockMods['43,16'].fuel } };
+      };
+      return { batch: run([5]), singles: run([1, 1, 1, 1, 1]) };
+    });
+    assert.deepEqual(result.batch.world, result.singles.world);
+    assert.equal(result.batch.world.worldTick, 503);
+    assert.ok(result.batch.world.npcs.every(npc => npc.level === 2));
+    assert.equal(result.batch.world.fuel, 2);
+    assert.equal(result.batch.world.lastFlareSignal, null);
+    assert.ok(result.batch.world.hp < 50, 'An NPC should act during the batch');
+    assert.notEqual(result.batch.world.npcs[0]._lastTravelTick, 490, 'An NPC should travel during the batch');
+    assert.equal(result.batch.shownTick, '503');
+    assert.deepEqual([result.batch.renders, result.batch.writes], [1, 1]);
+    assert.deepEqual([result.singles.renders, result.singles.writes], [5, 5]);
     assert.deepEqual(game.exceptions, []);
   });
 });
