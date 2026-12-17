@@ -1,7 +1,7 @@
 # Want to play the game?
 ## You only need one file!
 
-Download urban-dead-offline.html below, then open it in your browser. You do not need to download the source folders or install anything.
+Download urban-dead-offline.html, then open it in your browser. You do not need to download the source folders or install anything.
 
 # Offline Single-File *Urban Dead* Build
 
