@@ -118,7 +118,7 @@
     const suburbs={}; for(const c of standing){const n=getSuburbName(c.x,c.y);suburbs[n]=(suburbs[n]||0)+1;}
     const top=Object.entries(suburbs).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,5);
     const pct=n=>standing.length?Math.round(n/standing.length*100):0;
-    const trees=Object.values(gameState.blockMods||{}).filter(m=>m&&m.christmasTree&&!m.christmasTreeTaken).length;
+    const trees=countChristmasTrees();
     const modal=document.getElementById('modal-city-stats'); if(!modal)return;
     const body=document.getElementById('city-stats-body');
     body.innerHTML='<p>Active Characters: <b>'+chars.length+'</b><br>Standing Survivors: '+survivors.length+' ('+pct(survivors.length)+'%)<br>Standing Zombies: '+zombies.length+' ('+pct(zombies.length)+'%)<br>Dead Bodies: '+bodies+'<br>Revivifying Bodies: '+reviving+'<br>Standing Zombie Hunters: '+hunters+'<br>Standing Brain Rotters: '+rotters+'<br>Christmas Trees: '+trees+'</p><p><small>Counts are recalculated from the currently loaded character slot and its simulated NPCs whenever Stats is opened.</small></p><h4>Most Populated Suburbs:</h4><ol>'+top.map(x=>'<li>'+esc(x[0])+': '+x[1]+'</li>').join('')+'</ol>';

@@ -209,6 +209,11 @@ function searchArea() {
   const b = getBlockState(p.x, p.y);
   if (!spendAP(1)) return;
 
+  if (discoverChristmasTree(p, b)) {
+    advanceWorldTurn(1, "action");
+    return;
+  }
+
   let findChance = b.info.enterable ? 0.44 : 0.18;
   if (b.cls === "mall0" && hasSkill("bargain_hunt")) findChance = 0.72;
   if ((b.cls === "hospital0" || b.cls === "building1") && hasSkill("lab_exp")) findChance = 0.65;
@@ -223,7 +228,8 @@ function searchArea() {
     p.inventory.push(newItem);
     addLog("Searching " + b.name + ", you find a " + itemName + "!", "heal");
   } else {
-    addLog("You search the area, but find nothing of use.", "normal");
+    addLog(b.cls === "park0" ? "You search the park, but find nothing of use." :
+      "You search the area, but find nothing of use.", "normal");
   }
   advanceWorldTurn(1, "action");
 }
@@ -255,6 +261,10 @@ function useItem(idx, targetNpcId = null) {
   const p = gameState.player;
   const item = p.inventory[idx];
   if (!item) return;
+  if (item.name === "Christmas Tree") {
+    putUpChristmasTree(idx);
+    return;
+  }
   const info = ITEMS_INFO[item.name];
   const b = getBlockState(p.x, p.y);
 

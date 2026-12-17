@@ -1196,4 +1196,156 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
     assert.match(result.currentList, /Undead/);
     assert.deepEqual(game.exceptions, []);
   });
+
+  await t.test('park trees keep their search chance and can be harvested only once with a Fire Axe', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      Object.assign(player, { x: 11, y: 0, inside: false, isZombie: false, prone: false, infected: false, ap: 20, inventory: [] });
+      gameState.npcs = [];
+      gameState.settings.autoTick = false;
+      gameState.settings.infiniteAP = false;
+      restartUrbanAutoTimer();
+      const park = getBlockState(player.x, player.y);
+      const tick = gameState.worldTick;
+      const button = action => document.querySelector(`#location-actions button[onclick="${action}()"]`);
+      const random = Math.random;
+      try {
+        renderAll();
+        Math.random = () => 0.05;
+        button('searchArea').click();
+        const threshold = Boolean(park.mod.christmasTree);
+        Math.random = () => 0;
+        button('searchArea').click();
+        const discovered = park.mod.christmasTree;
+        const visible = document.getElementById('desc-box').textContent.includes('A Fire Axe is required');
+        const withoutAxe = Boolean(button('fellChristmasTree'));
+        fellChristmasTree();
+        const afterRejectedFell = player.ap;
+        player.inventory.push({ name: 'Fire Axe' });
+        renderAll();
+        button('fellChristmasTree').click();
+        fellChristmasTree();
+        // Make a duplicate discovery certain if the park were allowed to regrow.
+        button('searchArea').click();
+        return { park: park.cls, threshold, discovered, visible, withoutAxe, afterRejectedFell,
+          ap: player.ap, turns: gameState.worldTick - tick, taken: park.mod.christmasTreeTaken,
+          regrew: park.mod.christmasTree, trees: player.inventory.filter(item => item.name === 'Christmas Tree').length,
+          axe: player.inventory.some(item => item.name === 'Fire Axe') };
+      } finally {
+        Math.random = random;
+      }
+    });
+    assert.deepEqual(result, { park: 'park0', threshold: false, discovered: true, visible: true,
+      withoutAxe: false, afterRejectedFell: 18, ap: 16, turns: 4, taken: true, regrew: false, trees: 1, axe: true });
+    await game.reload();
+    assert.deepEqual(await game.run(() => [gameState.blockMods['11,0'].christmasTreeTaken,
+      gameState.player.inventory.filter(item => item.name === 'Christmas Tree').length]), [true, 1]);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('legacy harvested trees can be put up, decorated once, and restored from disk and JSON', async () => {
+    const saved = structuredClone(preSplitSaves);
+    const state = saved.slots.slot_1;
+    Object.assign(state.player, { x: 43, y: 16, inside: true, ap: 20, infected: false, prone: false, isZombie: false });
+    state.player.inventory.push({ name: 'Christmas Tree' }, { name: 'Christmas Tree' });
+    state.blockMods['11,0'] = { christmasTree: false, christmasTreeTaken: true };
+    state.settings.infiniteAP = false;
+    await game.run(fixture => localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(fixture)), saved);
+    await game.reload();
+
+    const result = await game.run(() => {
+      const player = gameState.player;
+      const mod = gameState.blockMods['43,16'];
+      const tick = gameState.worldTick;
+      const carried = () => player.inventory.filter(item => item.name === 'Christmas Tree').length;
+      const button = action => document.querySelector(`#location-actions button[onclick="${action}()"]`);
+      const description = () => document.getElementById('desc-box').textContent;
+      const invTree = () => Array.from(document.querySelectorAll('#inv-box button')).find(b => b.textContent === 'Christmas Tree');
+      const initial = [carried(), Boolean(button('putUpChristmasTree')), Boolean(button('decorateChristmasTree'))];
+      invTree().click();
+      const afterSetup = [carried(), player.ap, gameState.worldTick - tick, mod.christmasTreeDisplay,
+        description().includes('An undecorated Christmas tree')];
+      invTree().click();
+      button('decorateChristmasTree').click();
+      decorateChristmasTree();
+      const afterDecorating = [carried(), player.ap, gameState.worldTick - tick, mod.christmasTreeDisplay,
+        description().includes('paper ornaments and tinsel'), Boolean(button('decorateChristmasTree'))];
+      openCityStats();
+      const statistics = document.getElementById('city-stats-body').textContent.includes('Christmas Trees: 1');
+      closeModals();
+      return { initial, afterSetup, afterDecorating, statistics };
+    });
+    assert.deepEqual(result, { initial: [2, true, false], afterSetup: [1, 19, 1, 'plain', true],
+      afterDecorating: [1, 18, 2, 'decorated', true, false], statistics: true });
+    await game.reload();
+    const persistent = await game.run(async () => {
+      const originalId = masterStore.activeSlotId;
+      const before = [gameState.blockMods['43,16'].christmasTreeDisplay, gameState.blockMods['11,0'].christmasTreeTaken,
+        document.getElementById('desc-box').textContent.includes('paper ornaments and tinsel')];
+      let download;
+      const click = HTMLAnchorElement.prototype.click;
+      try {
+        HTMLAnchorElement.prototype.click = function () {
+          download = fetch(this.href).then(response => response.text());
+        };
+        exportSaveJSON();
+        document.getElementById('save-text').value = await download;
+      } finally {
+        HTMLAnchorElement.prototype.click = click;
+      }
+      importSaveString();
+      const imported = [masterStore.activeSlotId !== originalId, gameState.blockMods['43,16'].christmasTreeDisplay,
+        gameState.blockMods['11,0'].christmasTreeTaken, gameState.player.inventory.filter(item => item.name === 'Christmas Tree').length];
+      switchSaveSlot('slot_2');
+      return { before, imported, otherSlot: gameState.blockMods['43,16']?.christmasTreeDisplay ?? null };
+    });
+    assert.deepEqual(persistent, { before: ['decorated', true, true], imported: [true, 'decorated', true, 1], otherSlot: null });
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('Christmas tree setup and decoration require a standing survivor indoors', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      Object.assign(player, { x: 43, y: 16, inside: false, isZombie: false, prone: false,
+        infected: false, ap: 20, inventory: [{ name: 'Christmas Tree' }] });
+      gameState.npcs = [];
+      gameState.settings.infiniteAP = false;
+      const tree = getBlockState(player.x, player.y).mod;
+      const tick = gameState.worldTick;
+      const snapshot = () => [player.ap, gameState.worldTick - tick, player.inventory.length, tree.christmasTreeDisplay ?? null];
+      putUpChristmasTree();
+      const outside = snapshot();
+      player.inside = true;
+      player.isZombie = true;
+      putUpChristmasTree();
+      const zombie = snapshot();
+      player.isZombie = false;
+      player.prone = true;
+      putUpChristmasTree();
+      const prone = snapshot();
+      player.prone = false;
+      player.hp = 1;
+      player.infected = true;
+      putUpChristmasTree();
+      const infection = [player.isZombie, ...snapshot()];
+
+      Object.assign(player, { prone: false, isZombie: false, hp: 50, infected: false });
+      renderAll();
+      document.querySelector('#location-actions button[onclick="putUpChristmasTree()"]').click();
+      const settled = snapshot();
+      player.inside = false;
+      decorateChristmasTree();
+      const decoratingOutside = snapshot();
+      renderAll();
+      const visibleOutside = document.getElementById('desc-box').textContent.includes('Christmas tree');
+      player.inside = true;
+      player.isZombie = true;
+      decorateChristmasTree();
+      return { outside, zombie, prone, infection, settled, decoratingOutside, visibleOutside, decoratingZombie: snapshot() };
+    });
+    assert.deepEqual(result, { outside: [20, 0, 1, null], zombie: [20, 0, 1, null], prone: [20, 0, 1, null],
+      infection: [true, 19, 0, 1, null], settled: [18, 1, 0, 'plain'], decoratingOutside: [18, 1, 0, 'plain'],
+      visibleOutside: false, decoratingZombie: [18, 1, 0, 'plain'] });
+    assert.deepEqual(game.exceptions, []);
+  });
 });

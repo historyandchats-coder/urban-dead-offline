@@ -9,6 +9,7 @@ Created with AI assistance (using **Gemini** and **ChatGPT**) to iterate on the 
 * **Full 100-Suburb Malton Map**
 * **Nostalgic Veteran Mechanics:** Sealed junkyards and wirecutters are back
 * **Core Gameplay:** Building-to-building free running, barricade management, zombie survival skills, and generator/transceiver installation
+* **Christmas trees:** Search parks to discover trees, then fell one with a Fire Axe. Carry it inside a building to put it up for 1 AP, then decorate it for another 1 AP. Each building has room for one tree.
 * **Save System:** Multiple isolated character save slots plus **JSON save file export and import** for backing up or transferring progress
 
 ## How to Download & Play

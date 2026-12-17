@@ -134,7 +134,7 @@ function renderLocation(p, currBlock, suburbName, locHumans, locZeds) {
       ? `<br><br>A portable generator has been set up here. It is running (Fuel: ${currBlock.mod.fuel}/10).`
       : `<br><br>A portable generator has been set up here, but it is out of fuel.`;
   }
-  document.getElementById("desc-box").innerHTML = descHtml;
+  document.getElementById("desc-box").innerHTML = descHtml + christmasTreeDescription(p, currBlock);
 }
 
 function renderEventLog() {
@@ -184,7 +184,7 @@ function renderLocationActions(p, currBlock) {
       actHtml += `<button onclick="sprayGraffiti()">Spray graffiti</button>`;
     }
   }
-  actHtml += `</div>`;
+  actHtml += christmasTreeAction(p, currBlock) + `</div>`;
   document.getElementById("location-actions").innerHTML = actHtml;
   document.getElementById("extra-actions").replaceChildren();
 }
