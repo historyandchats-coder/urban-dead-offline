@@ -27,25 +27,6 @@
   // Make binoculars discoverable in police departments and parks.
   if(CLASS_META.police0&&!CLASS_META.police0.loot.includes('Binoculars'))CLASS_META.police0.loot.push('Binoculars');
   if(CLASS_META.park0&&!CLASS_META.park0.loot.includes('Binoculars'))CLASS_META.park0.loot.push('Binoculars');
-  // Crowbars retain their fixed 20% chance against barricades; other weapons
-  // continue to use the halved attack chance.
-  const humanCadeBase=window.humanBarricadeAttack;
-  window.humanBarricadeAttack=function(){
-    const sel=document.getElementById('cade-weapon');
-    if(sel&&sel.value!=='punch'){
-      const it=gameState.player.inventory[Number(sel.value)];
-      if(it&&it.name==='Crowbar'){
-        const p=gameState.player,b=getBlockState(p.x,p.y);
-        if(p.isZombie||!b.info.enterable||b.mod.barricade<=0)return;
-        if(!spendAP(1))return;
-        const chance=20;
-        if(Math.random()*100<chance){b.mod.barricade=Math.max(0,b.mod.barricade-1);addLog('You use your crowbar to weaken the barricades (20% chance). '+BARRICADE_NAMES[b.mod.barricade]+'.','combat');}
-        else addLog('Your crowbar attack fails to damage the barricades (20% chance).','normal');
-        advanceWorldTurn(1, "action");return;
-      }
-    }
-    return humanCadeBase();
-  };
   // Parks have a 5% chance per search to reveal a Christmas tree. Once found,
   // a survivor carrying a Fire Axe can fell it and take the tree.
   ITEMS_INFO['Christmas Tree']={type:'misc',weight:4,desc:'A freshly felled Christmas tree.'};

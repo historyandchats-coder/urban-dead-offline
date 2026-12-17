@@ -50,31 +50,6 @@
     }
   };
 
-  // Crowbars have a fixed 20% character-hit chance, unaffected by Hand-to-hand bonuses.
-  ITEMS_INFO['Crowbar'].acc=20;
-  const originalHasSkill=hasSkill;
-  const originalAttack=attackNPC;
-  attackNPC=function(npcId,weaponMode){
-    const pl=p(),target=gameState.npcs.find(n=>n.id===npcId);
-    if(!target){return originalAttack(npcId,weaponMode);}
-    pl.attackTargetId=npcId;
-    if(pl.isZombie&&target.faction==='human'){
-      pl.scentContacts=pl.scentContacts||[];
-      const old=pl.scentContacts.find(c=>c.id===target.id);
-      if(old){old.x=target.x;old.y=target.y;old.inside=target.inside;old.tick=gameState.worldTick;}
-      else pl.scentContacts.push({id:target.id,x:target.x,y:target.y,inside:target.inside,tick:gameState.worldTick});
-    }
-    const itemIndex=Number.parseInt(weaponMode,10),weapon=Number.isInteger(itemIndex)&&!pl.isZombie?pl.inventory[itemIndex]:null;
-    if(weapon&&weapon.name==='Crowbar'){
-      const oldAcc=ITEMS_INFO.Crowbar.acc;
-      ITEMS_INFO.Crowbar.acc=20;
-      hasSkill=function(id){return id==='hand_to_hand'?false:originalHasSkill(id);};
-      try{return originalAttack(npcId,weaponMode);}
-      finally{hasSkill=originalHasSkill;ITEMS_INFO.Crowbar.acc=oldAcc;}
-    }
-    return originalAttack(npcId,weaponMode);
-  };
-
   // Keep the selected target across rerenders and continue attacking that target
   // until it is prone, dead, changes faction, or leaves the current location.
   const targetRender=renderAll;
@@ -101,19 +76,6 @@
     if(chosen){next.value=chosen;p().attackTargetId=chosen;}
     next.onchange=function(){p().attackTargetId=this.value;};
   };
-  const originalAttackAfter=attackNPC;
-  attackNPC=function(id,mode){
-    const n=gameState.npcs.find(q=>q.id===id);
-    const result=originalAttackAfter(id,mode);
-    if(!n||n.prone||n.hp<=0||n.faction==='zombie'&&n.prone){
-      const pl=p();
-      const replacement=gameState.npcs.find(q=>q.id!==id&&!q.prone&&q.hp>0&&q.x===pl.x&&q.y===pl.y&&q.inside===pl.inside);
-      pl.attackTargetId=replacement?replacement.id:null;
-      if (!result) renderAll();
-    }
-    return result;
-  };
-
   if(typeof window.scentTrailSurvey==='function'){
     window.scentTrailSurvey=function(){
       const pl=p();if(!pl.isZombie||!hasSkill('scent_trail'))return;
@@ -126,22 +88,6 @@
       advanceWorldTurn(1, "action");
     };
   }
-
-  // Syringes are revival tools only; no melee use. Apply skill and location restrictions.
-  const originalUseItem=useItem;
-  useItem=function(idx,targetId=null){
-    const pl=p(),it=pl.inventory[idx];
-    if(it&&it.name==='Revivification Syringe'){
-      const z=targetId&&targetId!=='self'?gameState.npcs.find(n=>n.id===targetId):gameState.npcs.find(n=>n.x===pl.x&&n.y===pl.y&&n.inside===pl.inside&&n.faction==='zombie'&&n.prone);
-      if(!z||z.faction!=='zombie'||!z.prone){addLog('A Revivification Syringe can only revive a prone zombie body.','sys');renderAll();return;}
-      const brainRot=(z.skills||[]).includes('brain_rot')||z.brainRot===true||z.brain_rot===true;
-      const b=getBlockState(pl.x,pl.y);
-      if(brainRot){
-        if(!pl.inside||b.cls!=='building1'||!b.mod.generator||b.mod.fuel<=0||!hasSkill('necronet')){addLog('Reviving a Brain Rotter requires NecroNet Access inside a powered NecroTech building with fuel.','sys');renderAll();return;}
-      }else if(!hasSkill('lab_exp')){addLog('Lab Experience is required to use a Revivification Syringe.','sys');renderAll();return;}
-    }
-    return originalUseItem(idx,targetId);
-  };
 
   // Make every AI character name unique in existing saves; retain stable names thereafter.
   const usedNames=new Map();

@@ -1,17 +1,5 @@
 /* Usable zombie scent and vocalisation actions. */
 (function(){
-  const prevAttack=window.attackNPC;
-  window.attackNPC=function(id,mode){
-    const pl=gameState.player,n=gameState.npcs.find(q=>q.id===id);
-    if(pl.isZombie&&n&&n.faction==='human'){
-      pl.scentContacts=pl.scentContacts||[];
-      const old=pl.scentContacts.find(x=>x.id===n.id);
-      if(old){old.x=n.x;old.y=n.y;old.tick=gameState.worldTick;old.name=n.name;}
-      else pl.scentContacts.push({id:n.id,name:n.name,x:n.x,y:n.y,tick:gameState.worldTick});
-      pl.scentContacts=pl.scentContacts.slice(-20);
-    }
-    return prevAttack(id,mode);
-  };
   window.scentTrailSurvey=function(){
     const pl=gameState.player;if(!pl.isZombie||!hasSkill('scent_trail'))return;
     const contacts=(pl.scentContacts||[]).map(c=>({c,n:gameState.npcs.find(q=>q.id===c.id)})).filter(x=>x.n&&!x.n.idleOut);

@@ -15,7 +15,11 @@ function simulateNpcTurn() {
           if (npc.weapon === "Shotgun" || npc.weapon === "Pistol" || npc.weapon === "Flare Gun") dmg = applyFlakDamage(p, npc.weapon, dmg);
           p.hp = Math.max(0, p.hp - dmg);
           addLog(`<span class="name-human" onclick="inspectNPC('${npc.id}')">${npc.name}</span> hit you with a ${npc.weapon.toLowerCase()} for ${dmg} damage.`, "combat");
-          if (p.hp === 0) { p.prone = true; addLog("You have been killed!", "combat"); }
+          if (p.hp === 0) {
+            p.prone = true;
+            recordPlayerDeath();
+            addLog("You have been killed!", "combat");
+          }
         } else if (localZeds.length > 0) {
           const targetZed = localZeds[0];
           const dmg = npc.weapon === "Shotgun" ? 10 : (npc.weapon === "Pistol" ? 5 : 3);
@@ -73,6 +77,7 @@ function simulateNpcTurn() {
         const dmg = 3;
         p.hp = Math.max(0, p.hp - dmg);
         if (bit) p.infected = true;
+        else revealZombie(npc);
         addLog(`<span class="name-zombie" onclick="inspectNPC('${npc.id}')">${npc.name}</span> ${bit ? "bit" : "clawed"} you for ${dmg} damage.${bit ? " You are infected!" : ""}`, "combat");
         if (p.hp === 0) killPlayer("You were killed by " + npc.name + ".");
         continue;
@@ -148,12 +153,7 @@ function rememberScentContacts() {
   for (const npc of gameState.npcs) {
     if (npc.faction !== "human" || npc.prone || npc.x !== player.x ||
         npc.y !== player.y || npc.inside !== player.inside) continue;
-    let contact = player.scentContacts.find(entry => entry.id === npc.id);
-    if (!contact) {
-      contact = { id: npc.id };
-      player.scentContacts.push(contact);
-    }
-    Object.assign(contact, { x: npc.x, y: npc.y, inside: npc.inside, tick: gameState.worldTick });
+    rememberNpcScent(npc);
   }
 }
 
@@ -202,9 +202,6 @@ function updateNpcLevels() {
 }
 
 function stepWorldTurn(playerAction) {
-  const player = gameState.player;
-  const wasProne = !!player.prone;
-  const deaths = Number(player.stats?.deaths || 0);
   const previousDay = worldDay();
   rememberScentContacts();
   gameState.worldTick++;
@@ -225,13 +222,6 @@ function stepWorldTurn(playerAction) {
   sanitizeSealedJunkyards();
   updateGeneratorFuel(previousDay);
   updateNpcLevels();
-  if (!wasProne && player.prone) {
-    player.stats ??= {};
-    player.stats.deaths = deaths + 1;
-    if (player.startedAsZombie && player.firstDied === undefined) {
-      player.firstDied = "during the early outbreaks";
-    }
-  }
 }
 
 function advanceWorldTurn(ticks = 1, source = "wait") {

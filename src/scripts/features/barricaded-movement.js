@@ -63,22 +63,5 @@
     advanceWorldTurn(1, "action");
   };
 
-  // Base knife chance is 20%. Hand-to-Hand adds 15%; Knife Combat adds
-  // another 15%, for exact totals of 20%, 35%, and 50% respectively.
-  const previousHasSkill=hasSkill;
-  const previousAttack=window.attackNPC;
-  window.attackNPC=function(id,mode){
-    const ch=p(),idx=Number.parseInt(mode,10),item=Number.isInteger(idx)&&!ch.isZombie?ch.inventory[idx]:null;
-    if(!item||item.name!=='Knife')return previousAttack(id,mode);
-    const oldAcc=ITEMS_INFO.Knife.acc;
-    const oldHasSkill=hasSkill;
-    ITEMS_INFO.Knife.acc=previousHasSkill('knife_combat')?35:20;
-    // The existing Knife Combat wrapper adds its own +15 to the base item
-    // accuracy. Suppress that wrapper's extra adjustment; the 35 base above
-    // already includes it. The core attack still applies Hand-to-Hand +15.
-    hasSkill=function(skill){return skill==='knife_combat'?false:oldHasSkill(skill);};
-    try{return previousAttack(id,mode);}
-    finally{hasSkill=oldHasSkill;ITEMS_INFO.Knife.acc=oldAcc;}
-  };
   renderAll();
 })();

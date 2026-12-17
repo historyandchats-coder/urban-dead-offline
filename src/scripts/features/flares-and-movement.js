@@ -45,16 +45,6 @@
     return oldMove(nx,ny);
   };
 
-  // Jumping puts the prone body on the street outside the same building block.
-  const priorJump=window.jumpFromBuilding;
-  window.jumpFromBuilding=function(){
-    const p=player();
-    if(!p.inside){addLog('You must be inside an eligible building to jump.','sys');renderAll();return;}
-    const beforeX=p.x,beforeY=p.y;
-    priorJump();
-    if(p.jumpPending&&p.prone){p.x=beforeX;p.y=beforeY;p.inside=false;p.binocularsActive=false;renderAll();}
-  };
-
   // Hide all NPC identities and population counts on the map while indoors.
   // Binoculars may reveal only street occupants in the player's own block.
   const strictVisibilityRender=renderAll;

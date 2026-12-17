@@ -124,46 +124,6 @@
     }
   };
 
-  const statKeys = ['survivorsKilled','zombiesKilled','survivorsKilledAsSurvivor','zombiesKilledAsSurvivor','survivorsKilledAsZombie','zombiesKilledAsZombie','revivesGiven','deaths'];
-  const ensureStats = ch => {
-    ch.stats = ch.stats || {};
-    for (const k of statKeys) if (!Number.isFinite(ch.stats[k])) ch.stats[k]=0;
-    return ch.stats;
-  };
-  const previousAttack = attackNPC;
-  attackNPC = function (id, mode) {
-    const ch=player(), target=(gameState.npcs||[]).find(n=>n.id===id), before=target?{faction:target.faction,prone:!!target.prone,hp:Number(target.hp||0)}:null;
-    const st=ensureStats(ch);
-    const wasZombie=!!ch.isZombie;
-    const result=previousAttack(id,mode);
-    if (!result) return result;
-
-    let key=null;
-    if(target&&before&&!before.prone&&before.hp>0&&target.prone){
-      if(before.faction==='human')key=wasZombie?'survivorsKilledAsZombie':'survivorsKilledAsSurvivor';
-      else if(before.faction==='zombie')key=wasZombie?'zombiesKilledAsZombie':'zombiesKilledAsSurvivor';
-    }
-    if(key){st[key]++; if(key.startsWith('survivorsKilled'))st.survivorsKilled++; else st.zombiesKilled++;}
-    advanceWorldTurn(1, "combat");
-    return result;
-  };
-  const previousUseItem = useItem;
-  useItem = function (idx,targetId=null) {
-    const ch=player(), it=ch.inventory[idx];
-    const target=it&&it.name==='Revivification Syringe' ? (targetId&&targetId!=='self'?gameState.npcs.find(n=>n.id===targetId):gameState.npcs.find(n=>n.x===ch.x&&n.y===ch.y&&n.inside===ch.inside&&n.faction==='zombie'&&n.prone)) : null;
-    const wasZombie=!!(target&&target.faction==='zombie'&&target.prone);
-    const st=ensureStats(ch), prior=st.revivesGiven;
-    const result=previousUseItem(idx,targetId);
-    st.revivesGiven=prior+(wasZombie&&target&&target.faction==='human'?1:0);
-    saveMasterStore(); return result;
-  };
-  const previousKillPlayer = killPlayer;
-  killPlayer = function (reason) {
-    const st=ensureStats(player()), prior=st.deaths;
-    const result=previousKillPlayer(reason);
-    st.deaths=prior+1; saveMasterStore(); return result;
-  };
-
   // Player and AI profiles share the same classic-style presentation. NPC edits
   // are saved to the current character slot; contact navigation is retained.
   window.saveNPCProfile = function (id) {
@@ -185,7 +145,7 @@
     if (window.__profileReturnToContacts) {
       body.insertAdjacentHTML('beforeend','<p><button type="button" onclick="returnToContactsList()">← Back to Contacts</button></p>');
     }
-    const st=ensureStats(n);
+    const st=ensureCombatStats(n);
     body.insertAdjacentHTML('beforeend',
       '<hr style="border-color:#555"><h4>Character details</h4>'+
       '<p><b>Group</b><br><input id="npc-edit-group" value="'+esc(n.group||'')+'" style="width:100%"></p>'+
@@ -220,7 +180,7 @@
   // Player profile: split combat totals by the faction occupied at the time;
   // the visibility switch hides the whole record without deleting its counters.
   window.inspectPlayerProfile = function () {
-    const p=player(), st=ensureStats(p), skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
+    const p=player(), st=ensureCombatStats(p), skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
     const category=({Private:'Military',Medic:'Military',Scout:'Military',Doctor:'Science','Lab Tech':'Science',Cop:'Civilian',Firefighter:'Civilian',Consumer:'Civilian',Zombie:'Dead'})[p.charClass]||'Civilian';
     const title=document.getElementById('prof-title'), body=document.getElementById('prof-body'); if(!title||!body)return;
     title.textContent='Profile: '+p.name;

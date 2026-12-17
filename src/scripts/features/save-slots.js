@@ -39,15 +39,6 @@
     }
     baseMovePlayer(nx,ny);
   };
-  const baseDismantle=dismantleBarricade;
-  dismantleBarricade=function(){
-    const p=gameState.player,b=getBlockState(p.x,p.y); if(!p.isZombie){baseDismantle();return;}
-    if(b.mod.barricade<=0)return; if(!spendAP(1))return;
-    b.mod.barricade=Math.max(0,b.mod.barricade-1); gainXP(1);
-    addLog('You smash the barricades ('+BARRICADE_SHORT[b.mod.barricade]+'). (+1 XP)','combat');
-    advanceWorldTurn(1, "action");
-  };
-
   // Show people and totals on every visible block; local interior/outdoor lists
   // remain exact in the location panel (same building/street only).
   renderAll=function(){
@@ -86,7 +77,7 @@
     const sel=document.getElementById('nc-suburb');
     if(sel && sel.options.length<=1){sel.innerHTML='<option value="random">Random starting suburb</option>'+MALTON_SUBURBS.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');}
   };
-  switchSaveSlot=function(id){ if(!masterStore.slots[id])return; saveMasterStore(); masterStore.activeSlotId=id; gameState=masterStore.slots[id]; saveMasterStore(); renderSavesModal(); renderAll(); };
+  switchSaveSlot=function(id){ if(!masterStore.slots[id])return; saveMasterStore(); masterStore.activeSlotId=id; gameState=masterStore.slots[id]; initializePlayerCombatRecord(gameState.player); saveMasterStore(); renderSavesModal(); renderAll(); };
   createNewCharInSlot=function(){
     const name=(document.getElementById('nc-name').value||'').trim()||('Survivor '+String(allSlotIds().length+1).padStart(3,'0'));
     const cls=document.getElementById('nc-class').value,sel=document.getElementById('nc-suburb').value;
@@ -103,6 +94,7 @@
     if (masterStore.activeSlotId === id) {
       masterStore.activeSlotId = allSlotIds()[0];
       gameState = masterStore.slots[masterStore.activeSlotId];
+      initializePlayerCombatRecord(gameState.player);
       restartUrbanAutoTimer();
     }
     saveMasterStore();renderSavesModal();renderAll();
@@ -139,6 +131,7 @@
     player.name = typeof player.name === 'string' && player.name.trim() ? player.name : 'Imported Character';
     state.slotLabel = player.name;
     ensureSettings(state);
+    initializePlayerCombatRecord(player);
     return state;
   }
 

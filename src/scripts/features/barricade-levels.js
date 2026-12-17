@@ -29,10 +29,8 @@
     return oldMove(x,y);
   };
   // Split combat records by the faction the character was in at the time.
-  const ensure=ch=>{ch.stats=ch.stats||{};for(const k of ['survivorsKilled','zombiesKilled','survivorsKilledAsSurvivor','zombiesKilledAsSurvivor','survivorsKilledAsZombie','zombiesKilledAsZombie','revivesGiven','deaths'])if(!Number.isFinite(ch.stats[k]))ch.stats[k]=0;return ch.stats;};
-  const oldProf=inspectPlayerProfile;
   inspectPlayerProfile=function(){
-    const p=gameState.player,st=ensure(p),skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
+    const p=gameState.player,st=ensureCombatStats(p),skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
     document.getElementById('prof-title').textContent='Profile: '+p.name;
     document.getElementById('prof-body').innerHTML='<table style="width:100%;border-collapse:collapse;margin-bottom:8px"><tr><td><b>Class:</b></td><td>'+(p.isZombie?'Zombie':esc(p.charClass))+' (Level '+p.level+')</td></tr><tr><td><b>Group:</b></td><td><input id="edit-grp" value="'+esc(p.group)+'" style="width:240px"></td></tr><tr><td><b>Total XP:</b></td><td>'+p.totalXp+' XP ('+p.xp+' available)</td></tr><tr><td><b>Skills:</b></td><td>'+esc(skills.join(', ')||'None')+'</td></tr></table>'+
     '<h4>Combat record</h4><p><b>As a Survivor</b><br>Survivors killed: '+st.survivorsKilledAsSurvivor+'<br>Zombies killed: '+st.zombiesKilledAsSurvivor+'</p><p><b>As a Zombie</b><br>Survivors killed: '+st.survivorsKilledAsZombie+'<br>Zombies killed: '+st.zombiesKilledAsZombie+'</p><p>Revives given: '+st.revivesGiven+'<br>Times died: '+st.deaths+(p.startedAsZombie?'<br>First died: during the early outbreaks':'')+'</p>'+

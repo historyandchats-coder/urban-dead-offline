@@ -11,7 +11,6 @@
   // Keep old characters' progression compatible with the revised skill tree.
   for(const ch of [p,...(gameState.npcs||[])]){
     if(!Array.isArray(ch.skills))ch.skills=[];
-    if(ch.startedAsZombie===undefined)ch.startedAsZombie=(ch.charClass==='Zombie');
   }
   const addSkill=(id,name,cat,req,desc)=>{if(!SKILLS_DB.some(s=>s.id===id))SKILLS_DB.push({id,name,cat,req,desc});};
   addSkill('knife_combat','Knife Combat','Military','hand_to_hand','An extra +15% when attacking with a knife.');
@@ -25,14 +24,6 @@
   setReq('infectious_bite','digestion');setReq('ankle_grab','lurching_gait');setReq('death_rattle','memories_life');
   setReq('scent_blood','scent_fear');setReq('scent_death','scent_fear');setReq('scent_trail','scent_fear');
   setReq('feeding_groan','memories_life');setReq('bellow','memories_life');setReq('knife_combat','hand_to_hand');
-  // Knife Combat applies only to knife attacks.
-  const priorAttack=window.attackNPC;
-  window.attackNPC=function(id,mode){
-    const before=gameState.player.inventory[Number(mode)];
-    const oldAcc=before&&ITEMS_INFO[before.name]?ITEMS_INFO[before.name].acc:null;
-    if(before&&before.name==='Knife'&&hasSkill('knife_combat'))ITEMS_INFO.Knife.acc=40;
-    try{return priorAttack(id,mode);}finally{if(oldAcc!==null)ITEMS_INFO.Knife.acc=oldAcc;}
-  };
   // Free Running always bypasses barricades into any adjacent enterable building.
   const priorMove=movePlayer;
   movePlayer=function(nx,ny){
@@ -55,30 +46,6 @@
   npcInfectionGuard();
   // Restrict player infection from every NPC attack path to a skilled NPC bite.
 
-  // Eligible jump locations: hotels/motels, named buildings, NecroTech buildings and towers. Clubs are excluded.
-  const jumpable=b=>!!b&&(b.cls==='hotel0'||b.cls==='building1'||b.cls==='towers0'||(/\bBuilding\b/i.test(b.name||'')));
-  window.jumpFromBuilding=function(){
-    const pl=gameState.player,b=getBlockState(pl.x,pl.y);
-    if(pl.isZombie||pl.prone||!pl.inside||!jumpable(b)){addLog('You cannot jump from this building.','sys');renderAll();return;}
-    if(!spendAP(1))return;
-    pl.hp=0;pl.prone=true;pl.jumpPending=true;pl.infected=false;
-    pl.stats=pl.stats||{};pl.stats.deaths=(pl.stats.deaths||0)+1;
-    addLog('You leap from '+b.name+'. Your body lies prone; use Rise as a Zombie when ready.','combat');renderAll();
-  };
-  window.riseAfterJump=function(){
-    const pl=gameState.player;if(!pl.jumpPending||!pl.prone||pl.isZombie)return;
-    pl.isZombie=true;pl.prone=false;pl.jumpPending=false;pl.infected=false;pl.hp=pl.maxHp||50;
-    addLog('You rise from the body as a zombie.','combat');renderAll();
-  };
-  // Ensure jump actions are always rendered after all older render wrappers.
-  const priorRender=renderAll;
-  renderAll=function(){
-    priorRender();
-    const pl=gameState.player,box=document.getElementById('actions-box');if(!box)return;
-    if(pl.jumpPending&&pl.prone&&!pl.isZombie){renderJumpRecovery('Your body lies prone after the fall.');return;}
-    const b=getBlockState(pl.x,pl.y);
-    if(!pl.isZombie&&!pl.prone&&pl.inside&&jumpable(b))appendAction('<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
-  };
   // Remove every occupant/count from other map blocks while indoors. In the current
   // block, outside occupants remain hidden unless binoculars are actively used.
   const visibilityRender=renderAll;
@@ -100,8 +67,7 @@
   // Robust self-profile renderer. The former renderer referenced a block-local
   // escape helper from a different closure, causing the visible fallback error.
   window.inspectPlayerProfile=function(){
-    const pl=gameState.player;pl.stats=pl.stats||{};
-    const st=pl.stats;for(const k of ['survivorsKilledAsSurvivor','zombiesKilledAsSurvivor','survivorsKilledAsZombie','zombiesKilledAsZombie','revivesGiven','deaths'])if(!Number.isFinite(st[k]))st[k]=0;
+    const pl=gameState.player, st=ensureCombatStats(pl);
     const skills=(pl.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
     const title=document.getElementById('prof-title'),body=document.getElementById('prof-body');if(!title||!body)return;
     title.textContent='Profile: '+pl.name;
@@ -116,7 +82,6 @@
   window.scentDeathSurvey=function(){const pl=gameState.player;if(!pl.isZombie||!hasSkill('scent_death'))return;if(!spendAP(1))return;const chars=gameState.npcs.filter(n=>Math.abs(n.x-pl.x)+Math.abs(n.y-pl.y)<=5),z=chars.filter(n=>n.faction==='zombie'&&!n.prone).length,b=chars.filter(n=>n.prone).length;addLog('Scent Death survey (within five blocks): '+z+' standing zombies and '+b+' dead bodies.','sys');advanceWorldTurn(1, "action");};
   // Knife is available in schools, hotels/motels, junkyards and mall stores.
   for(const key of ['school0','hotel0','junkyard0','mall0'])if(CLASS_META[key]&&!CLASS_META[key].loot.includes('Knife'))CLASS_META[key].loot.push('Knife');
-  if(ITEMS_INFO.Knife){ITEMS_INFO.Knife.acc=25;ITEMS_INFO.Knife.dmg=2;}
   // Do not show any starting Fire Axe on non-firefighter preset characters.
   // Existing found/looted axes are deliberately preserved.
   renderAll();

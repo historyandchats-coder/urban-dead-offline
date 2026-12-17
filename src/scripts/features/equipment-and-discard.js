@@ -3,31 +3,6 @@
 (function(){
   const escFinal=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const player=()=>gameState.player;
-  const isJumpBuilding=b=>{
-    if(!b)return false;
-    const name=String(b.name||'');
-    if(b.cls==='club0'||/\bclub\b/i.test(name))return false;
-    return b.cls==='hotel0'||b.cls==='building1'||b.cls==='towers0'||
-      (b.cls==='building0'&&/\bbuilding\b/i.test(name))||
-      /\b(?:hotel|motel|necro\s*tech|tower)\b/i.test(name);
-  };
-  // Rebind the action to a broad but explicit building-type test. The button is
-  // appended after every earlier renderer so it cannot be overwritten by wrappers.
-  window.jumpFromBuilding=function(){
-    const p=player(),b=getBlockState(p.x,p.y);
-    if(p.isZombie||p.prone||!p.inside||!isJumpBuilding(b)){addLog('You cannot jump from this building.','sys');renderAll();return;}
-    if(!spendAP(1))return;
-    p.hp=0;p.prone=true;p.jumpPending=true;p.infected=false;
-    p.stats=p.stats||{};p.stats.deaths=(p.stats.deaths||0)+1;
-    addLog('You leap from '+b.name+'. Your body lies prone; choose Rise as a Zombie when ready.','combat');
-    renderAll();
-  };
-  window.riseAfterJump=function(){
-    const p=player();if(!p.jumpPending||!p.prone||p.isZombie)return;
-    p.isZombie=true;p.prone=false;p.jumpPending=false;p.infected=false;p.maxHp=p.maxHp||50;p.hp=p.maxHp;
-    addLog('You rise from the body as a zombie.','combat');renderAll();
-  };
-
   // Correct prerequisites for old saves as well as new skill purchases.
   const scout=SKILLS_DB.find(x=>x.id==='scout_safehouse');if(scout)delete scout.req;
   const bellow=SKILLS_DB.find(x=>x.id==='bellow');if(bellow)bellow.req='feeding_groan';
@@ -84,16 +59,7 @@
   renderAll=function(){
     renderFinal();
     const p=player(),b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
-    if(!box)return;
-    // Remove stale jump buttons then expose the correct action only while inside.
-    box.querySelectorAll('button').forEach(btn=>{if(/Jump from Building/i.test(btn.textContent))btn.remove();});
-    if(p.jumpPending&&p.prone&&!p.isZombie){
-      renderJumpRecovery('Your body lies prone after the fall. You may choose to rise as a zombie.');
-      return;
-    }
-    if(!p.isZombie&&!p.prone&&p.inside&&isJumpBuilding(b)){
-      appendAction('<div class="action-row"><button type="button" onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
-    }
+    if(!box || (p.jumpPending && p.prone && !p.isZombie))return;
     // Ensure installation controls only appear indoors, and preserve them if an older
     // renderer omitted them. No fuel/power check is used for either installation.
     if(p.inside&&!p.isZombie){

@@ -89,6 +89,58 @@ function standUpZombie() {
   renderAll();
 }
 
+function canJumpFromBuilding(block) {
+  const name = block.name || "";
+  const label = block.info?.label || "";
+  if (block.cls === "club0" || /\bclub\b/i.test(name + " " + label)) return false;
+  return ["hotel0", "building1", "towers0"].includes(block.cls) ||
+    (block.cls === "building0" && /\b(?:building|motel|hotel|tower|necro\s*tech)\b/i.test(name)) ||
+    /\b(?:hotel|motel|necro\s*tech|tower)\b/i.test(name + " " + label);
+}
+
+function jumpFromBuilding() {
+  const p = gameState.player;
+  if (!p.inside) {
+    addLog("You must be inside an eligible building to jump.", "sys");
+    renderAll();
+    return;
+  }
+  const block = getBlockState(p.x, p.y);
+  if (p.isZombie || p.prone || !canJumpFromBuilding(block)) {
+    addLog("You cannot jump from this building.", "sys");
+    renderAll();
+    return;
+  }
+  if (!spendAP(1)) return;
+  // Infection can kill a survivor while they spend AP to jump.
+  if (p.isZombie) {
+    renderAll();
+    return;
+  }
+
+  recordPlayerDeath();
+  p.hp = 0;
+  p.prone = true;
+  p.jumpPending = true;
+  p.infected = false;
+  p.inside = false;
+  p.binocularsActive = false;
+  addLog("You leap from " + block.name + ". Your body lies prone; choose Rise as a Zombie when ready.", "combat");
+  renderAll();
+}
+
+function riseAfterJump() {
+  const p = gameState.player;
+  if (!p.jumpPending || !p.prone || p.isZombie) return;
+  p.isZombie = true;
+  p.prone = false;
+  p.jumpPending = false;
+  p.infected = false;
+  p.hp = p.maxHp || 50;
+  addLog("You rise from the body as a zombie.", "combat");
+  renderAll();
+}
+
 function closeDoors() {
   const p = gameState.player;
   const b = getBlockState(p.x, p.y);
@@ -123,23 +175,6 @@ function barricadeBuilding() {
   b.mod.barricade++;
   gainXP(1);
   addLog("You reinforce the barricades (+1 XP). " + BARRICADE_NAMES[b.mod.barricade], "normal");
-  advanceWorldTurn(1, "action");
-}
-
-function dismantleBarricade() {
-  const p = gameState.player;
-  const b = getBlockState(p.x, p.y);
-  if (b.mod.barricade <= 0) return;
-  if (!spendAP(1)) return;
-  const hasCrowbar = p.inventory.some(i => i.name === "Crowbar");
-  const drop = (p.isZombie || hasCrowbar || Math.random() < 0.65) ? 1 : 0;
-  if (drop > 0) {
-    b.mod.barricade = Math.max(0, b.mod.barricade - 1);
-    if (p.isZombie) gainXP(1);
-    addLog((p.isZombie ? "You claw and smash at the barricades (+1 XP). " : "You pry apart part of the barricade. ") + BARRICADE_NAMES[b.mod.barricade], "combat");
-  } else {
-    addLog("You tug at the barricades, but they hold firm.", "normal");
-  }
   advanceWorldTurn(1, "action");
 }
 
@@ -216,113 +251,6 @@ function sprayGraffiti() {
   renderAll();
 }
 
-// Firearm damage is reduced by a flak jacket according to weapon type.
-function wInfoForFlakAttack(target, weaponName) {
-  return !gameState.player.isZombie && ["Pistol", "Shotgun", "Flare Gun"].includes(weaponName);
-}
-
-function applyFlakDamage(target, weaponName, damage) {
-  const wearingFlak = target && (target.inventory || []).some(i => i && i.name === "Flak Jacket");
-  if (!wearingFlak) return damage;
-  if (weaponName === "Pistol") return Math.max(0, Math.min(damage, 4));
-  if (weaponName === "Shotgun") return Math.max(0, Math.min(damage, 8));
-  if (weaponName === "Flare Gun") return Math.max(0, Math.min(damage, 12));
-  return damage;
-}
-
-// COMBAT ENGINE
-function attackNPC(npcId, weaponMode) {
-  const p = gameState.player;
-  const npc = gameState.npcs.find(n => n.id === npcId);
-  if (!npc || npc.x !== p.x || npc.y !== p.y || npc.inside !== p.inside) return;
-
-  if (!spendAP(1)) return;
-
-  let hitChance = 25;
-  let damage = 1;
-  let weaponLabel = "punch";
-  let isZombieAttack = p.isZombie;
-
-  if (isZombieAttack) {
-    if (weaponMode === "bite") {
-      weaponLabel = "bite";
-      hitChance = 20 + (hasSkill("vigour_mortis") ? 10 : 0);
-      damage = 4;
-    } else {
-      weaponLabel = "claw";
-      hitChance = 25 + (hasSkill("vigour_mortis") ? 10 : 0) + (hasSkill("death_grip") ? 15 : 0);
-      damage = hasSkill("rend_flesh") ? 3 : 2;
-    }
-  } else {
-    if (weaponMode === "punch") {
-      weaponLabel = "punch";
-      hitChance = 25 + (hasSkill("hand_to_hand") ? 15 : 0);
-      damage = 1;
-    } else {
-      const invItem = p.inventory[parseInt(weaponMode, 10)];
-      if (!invItem) return;
-      const wInfo = ITEMS_INFO[invItem.name];
-      weaponLabel = invItem.name;
-      damage = wInfo.dmg;
-      hitChance = wInfo.acc;
-      if (wInfo.type === "weapon") {
-        if (invItem.ammo <= 0) {
-          addLog("Your " + invItem.name + " clicks empty! Reload it first.", "sys");
-          renderAll();
-          return;
-        }
-        invItem.ammo--;
-        if (wInfo.singleUse) p.inventory.splice(parseInt(weaponMode, 10), 1);
-        if (hasSkill("basic_firearms")) hitChance += 25;
-        if (invItem.name === "Pistol" && hasSkill("pistol_train")) hitChance += 25;
-        if (invItem.name === "Pistol" && hasSkill("advanced_pistol_train")) hitChance += 10;
-        if (invItem.name === "Shotgun" && hasSkill("shotgun_train")) hitChance += 25;
-        if (invItem.name === "Shotgun" && hasSkill("advanced_shotgun_train")) hitChance += 10;
-      } else if (wInfo.type === "melee") {
-        if (hasSkill("hand_to_hand")) hitChance += 15;
-        if (wInfo.skill && hasSkill(wInfo.skill)) hitChance += 15;
-      }
-    }
-  }
-
-  const roll = Math.random() * 100;
-  if (roll < hitChance) {
-    if (wInfoForFlakAttack(npc, weaponLabel)) damage = applyFlakDamage(npc, weaponLabel, damage);
-    npc.hp = Math.max(0, npc.hp - damage);
-    gainXP(damage);
-    let extra = "";
-    if (isZombieAttack && weaponMode === "bite") {
-      const biteHeal = hasSkill("feeding_drag") ? 3 : 2;
-      p.hp = Math.min(p.maxHp, p.hp + biteHeal);
-      extra += " You feed on their flesh (+" + biteHeal + " HP).";
-      if (hasSkill("infectious_bite") && npc.faction === "human") {
-        npc.infected = true;
-        extra += " They are now infected!";
-      }
-    }
-    if (npc.hp === 0) {
-      gainXP(10);
-      if (npc.faction === "zombie") {
-        npc.prone = true;
-        npc.headshot = hasSkill("headshot");
-        addLog("You hit " + npc.name + " with a " + weaponLabel + " for " + damage + " damage, dropping them to the ground!" + (npc.headshot ? " (HEADSHOT!)" : "") + " (+" + (damage + 10) + " XP)", "combat");
-      } else {
-        npc.faction = "zombie";
-        npc.role = "Undead";
-        npc.hp = 50;
-        npc.prone = true;
-        addLog("You hit " + npc.name + " with a " + weaponLabel + " for " + damage + " damage, killing them!" + extra, "combat");
-      }
-    } else {
-      addLog("You hit " + npc.name + " with a " + weaponLabel + " for " + damage + " damage. (+" + damage + " XP)" + extra, "combat");
-    }
-  } else {
-    addLog("You attack " + npc.name + " with a " + weaponLabel + ", but miss (" + Math.round(hitChance) + "%).", "normal");
-  }
-
-  return true;
-}
-
 function useItem(idx, targetNpcId = null) {
   const p = gameState.player;
   const item = p.inventory[idx];
@@ -372,28 +300,7 @@ function useItem(idx, targetNpcId = null) {
   }
 
   if (item.name === "Revivification Syringe") {
-    const zed = (targetNpcId && targetNpcId !== "self")
-      ? gameState.npcs.find(n => n.id === targetNpcId)
-      : gameState.npcs.find(n => n.x === p.x && n.y === p.y && n.inside === p.inside && n.faction === "zombie");
-    if (!zed) {
-      addLog("No zombies available here to inject.", "sys");
-      renderAll();
-      return;
-    }
-    if (!spendAP(1)) return;
-    p.inventory.splice(idx, 1);
-    if (!hasSkill("necrotech") && Math.random() < 0.45) {
-      addLog("Without NecroTech Employment training, you fumble the syringe and waste it.", "combat");
-    } else {
-      zed.faction = "human";
-      zed.role = "Revived Survivor";
-      zed.behavior = "fighter";
-      zed.hp = 25;
-      zed.prone = false;
-      gainXP(10);
-      addLog("You inject " + zed.name + " with a Revivification Syringe, restoring them to life (+10 XP)!", "heal");
-    }
-    renderAll();
+    reviveNPC(idx, targetNpcId, b);
     return;
   }
 
@@ -404,6 +311,7 @@ function useItem(idx, targetNpcId = null) {
       renderAll();
       return;
     }
+    if (p.ap > 0 || gameState.settings.infiniteAP) revealZombie(zed);
     if (!spendAP(1)) return;
     gainXP(4);
     addLog("You extract a necrotic tissue sample from " + zed.name + " (+4 XP).", "heal");

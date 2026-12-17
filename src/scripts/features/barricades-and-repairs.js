@@ -1,16 +1,5 @@
 /* Statistics, progression, repair-cost and profile refinements */
 (function(){
-  const p0=gameState.player;
-  // Persist character-specific counters and origin across older saves.
-  function ensureStats(ch){
-    ch.stats=ch.stats||{};
-    for(const k of ['survivorsKilled','zombiesKilled','revivesGiven','deaths']) if(!Number.isFinite(ch.stats[k]))ch.stats[k]=0;
-    if(ch.startedAsZombie===undefined)ch.startedAsZombie=(ch.charClass==='Zombie');
-    return ch.stats;
-  }
-  ensureStats(p0);
-  if(p0.startedAsZombie && p0.firstDied===undefined)p0.firstDied='during the early outbreaks';
-
   // Churches and cathedrals have neither doors nor fences; junkyards retain fences.
   const churchDescRender=renderAll;
   renderAll=function(){
@@ -96,18 +85,11 @@
     gainXP(1);addLog('You repair the building with your Toolbox ('+cost+' AP). (+1 XP)','heal');advanceWorldTurn(1, "action");
   };
 
-  const oldUseItem=window.useItem;
-  window.useItem=function(idx,target){
-    const p=gameState.player,it=p.inventory[idx],z=it&&it.name==='Revivification Syringe'?(target&&target!=='self'?gameState.npcs.find(n=>n.id===target):gameState.npcs.find(n=>n.x===p.x&&n.y===p.y&&n.inside===p.inside&&n.faction==='zombie')):null;
-    const wasZombie=!!(z&&z.faction==='zombie');
-    oldUseItem(idx,target);
-    if(wasZombie&&z.faction==='human'){ensureStats(p).revivesGiven++;saveMasterStore();}
-  };
   // Character name in the status sentence uses the classic #f99 pink.
 
   // Rebuild self profile with separate survivor/zombie kill totals and revive/death history.
   inspectPlayerProfile=function(){
-    const p=gameState.player,st=ensureStats(p),skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
+    const p=gameState.player,st=ensureCombatStats(p),skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
     document.getElementById('prof-title').textContent='Profile: '+p.name;
     document.getElementById('prof-body').innerHTML='<table style="width:100%;border-collapse:collapse;margin-bottom:8px">'+
       '<tr><td><b>Class:</b></td><td>'+(p.isZombie?'Zombie':esc(p.charClass))+' (Level '+p.level+')</td></tr>'+

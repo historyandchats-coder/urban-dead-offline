@@ -188,54 +188,7 @@
   createFreshGameState = function (...args) {
     const fresh = prevCreateFresh(...args);
     fresh.player.group = '';
-    fresh.player.stats = {
-      survivorsKilledAsSurvivor: 0,
-      zombiesKilledAsSurvivor: 0,
-      survivorsKilledAsZombie: 0,
-      zombiesKilledAsZombie: 0,
-      revivesGiven: 0,
-      deaths: fresh.player.charClass === 'Zombie' ? 1 : 0
-    };
     return fresh;
-  };
-
-  function ensureCombatStats(p) {
-    p.stats = p.stats || {};
-    for (const k of [
-      'survivorsKilledAsSurvivor', 'zombiesKilledAsSurvivor',
-      'survivorsKilledAsZombie', 'zombiesKilledAsZombie',
-      'revivesGiven', 'deaths'
-    ]) {
-      if (!Number.isFinite(p.stats[k])) p.stats[k] = 0;
-    }
-    return p.stats;
-  }
-
-  const prevKillPlayer = killPlayer;
-  killPlayer = function (reason) {
-    const p = pl();
-    const wasZombie = !!p.isZombie;
-    prevKillPlayer(reason);
-    if (!wasZombie) {
-      ensureCombatStats(p).deaths++;
-    }
-  };
-
-  const prevUseForStats = window.useItem;
-  window.useItem = function (idx, targetId = null) {
-    const p = pl();
-    const it = p.inventory[idx];
-    const z = (it && it.name === 'Revivification Syringe')
-      ? ((targetId && targetId !== 'self')
-        ? gameState.npcs.find(n => n.id === targetId)
-        : gameState.npcs.find(n => n.x === p.x && n.y === p.y && n.inside === p.inside && n.faction === 'zombie'))
-      : null;
-    const wasZed = !!(z && z.faction === 'zombie');
-    const res = prevUseForStats(idx, targetId);
-    if (wasZed && z && z.faction === 'human') {
-      ensureCombatStats(p).revivesGiven++;
-    }
-    return res;
   };
 
   window.inspectPlayerProfile = function () {

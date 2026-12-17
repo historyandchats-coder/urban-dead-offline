@@ -18,15 +18,14 @@
     // Human barricade attacks use a selected weapon and half its normal hit percentage.
     if(box&&b.info.enterable&&b.mod.barricade>0&&!p.prone&&!p.isZombie){
       Array.from(box.querySelectorAll('button')).filter(x=>/Dismantle barricades/.test(x.textContent)).forEach(x=>x.remove());
-      const choices=[{v:'punch',label:'Punch',chance:25+(hasSkill('hand_to_hand')?15:0)}];
+      const choices=[{v:'punch',label:'Punch',chance:barricadeHitChance('punch')}];
       p.inventory.forEach((it,i)=>{
         const w=ITEMS_INFO[it.name];if(!w)return;
         if(w.type==='weapon')return;
         if(w.type!=='melee')return;
-        let c=w.acc+(hasSkill('hand_to_hand')?15:0)+(w.skill&&hasSkill(w.skill)?15:0);
-        choices.push({v:String(i),label:it.name,chance:c});
+        choices.push({v:String(i),label:it.name,chance:barricadeHitChance(it.name)});
       });
-      const html='<div class="action-row" id="cade-attack-controls"><label>Attack barricades with </label><select id="cade-weapon">'+choices.map(x=>'<option value="'+x.v+'">'+x.label+' ('+Math.floor(x.chance/2)+'%)</option>').join('')+'</select> <button onclick="humanBarricadeAttack()">Attack barricades</button></div>';
+      const html='<div class="action-row" id="cade-attack-controls"><label>Attack barricades with </label><select id="cade-weapon">'+choices.map(x=>'<option value="'+x.v+'">'+x.label+' ('+x.chance+'%)</option>').join('')+'</select> <button onclick="humanBarricadeAttack()">Attack barricades</button></div>';
       appendAction(html);
     }
     // Installation is skill-free, but transmission requires a fueled generator.
@@ -34,34 +33,6 @@
       appendAction('<div class="action-row"><button onclick="installRadioHere()">Install Radio Transceiver</button></div>');
     }
   };
-  // Weapon hit percentages are computed as for ordinary attacks, then halved.
-  window.humanBarricadeAttack=function(){
-    const p=gameState.player,b=getBlockState(p.x,p.y),sel=document.getElementById('cade-weapon');
-    if(p.isZombie||!b.info.enterable||b.mod.barricade<=0||!sel)return;
-    const mode=sel.value;let chance=25,label='punch';
-    if(mode==='punch'){chance+=hasSkill('hand_to_hand')?15:0;}
-    else{
-      const it=p.inventory[Number(mode)],w=it&&ITEMS_INFO[it.name];
-      if(!w||w.type!=='melee'){addLog('Knives and firearms have no effect on barricades.','sys');renderAll();return;}
-      label=it.name;chance=w.acc+(hasSkill('hand_to_hand')?15:0)+(w.skill&&hasSkill(w.skill)?15:0);
-    }
-    chance=Math.floor(chance/2);
-    if(!spendAP(1))return;
-    if(Math.random()*100<chance){b.mod.barricade=Math.max(0,b.mod.barricade-1);addLog('You strike the barricades with your '+label+' and weaken them ('+chance+'% chance). '+BARRICADE_NAMES[b.mod.barricade]+'.','combat');}
-    else addLog('Your '+label+' attack fails to damage the barricades ('+chance+'% chance).','normal');
-    advanceWorldTurn(1, "action");
-  };
-  // Zombie claw and bite have distinct barricade effects: only claws can damage them.
-  dismantleBarricade=function(){
-    const p=gameState.player,b=getBlockState(p.x,p.y);if(!b.info.enterable||b.mod.barricade<=0)return;
-    if(!p.isZombie){humanBarricadeAttack();return;}
-    if(!spendAP(1))return;
-    const clawChance=Math.floor((25+(hasSkill('vigour_mortis')?10:0)+(hasSkill('death_grip')?15:0))/2);
-    if(Math.random()*100<clawChance){b.mod.barricade=Math.max(0,b.mod.barricade-1);gainXP(1);addLog('You claw at the barricades and weaken them ('+clawChance+'% chance). '+BARRICADE_NAMES[b.mod.barricade]+' (+1 XP)','combat');}
-    else addLog('Your claws fail to damage the barricades ('+clawChance+'% chance).','normal');
-    advanceWorldTurn(1, "action");
-  };
-  // Do not allow bite attack to be used as a barricade attack; the UI only exposes claw.
   // Radio receivers can be carried independently from transmitters.
   if(!ITEMS_INFO.Radio)ITEMS_INFO.Radio={type:'radio_receiver',weight:2,desc:'Portable radio receiver.'};
   const prevUseBase=useItem;

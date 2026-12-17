@@ -125,6 +125,25 @@ function createInitialNPCs(centerX, centerY) {
   return npcs;
 }
 
+function ensureCombatStats(character) {
+  if (!character.stats || typeof character.stats !== "object" || Array.isArray(character.stats)) {
+    character.stats = {};
+  }
+  for (const key of [
+    "survivorsKilled", "zombiesKilled", "survivorsKilledAsSurvivor", "zombiesKilledAsSurvivor",
+    "survivorsKilledAsZombie", "zombiesKilledAsZombie", "revivesGiven", "deaths"
+  ]) {
+    if (!Number.isFinite(character.stats[key])) character.stats[key] = 0;
+  }
+  return character.stats;
+}
+
+function initializePlayerCombatRecord(player) {
+  player.startedAsZombie ??= player.charClass === "Zombie";
+  if (player.startedAsZombie) player.firstDied ??= "during the early outbreaks";
+  return ensureCombatStats(player);
+}
+
 function createFreshGameState(slotLabel, charName, charClass, startSuburbIdx) {
   const sx = (startSuburbIdx % 10) * 10 + Math.floor(Math.random() * 10);
   const sy = Math.floor(startSuburbIdx / 10) * 10 + Math.floor(Math.random() * 10);
@@ -192,7 +211,7 @@ function createFreshGameState(slotLabel, charName, charClass, startSuburbIdx) {
   const startTile = getAuthenticTile(sx, sy);
   const startInfo = CLASS_META[startTile.cls] || CLASS_META.street0;
 
-  return {
+  const state = {
     slotLabel: slotLabel,
     worldTick: 1,
     settings: {
@@ -232,6 +251,8 @@ function createFreshGameState(slotLabel, charName, charClass, startSuburbIdx) {
       { tick: 1, type: "sys", text: "You begin in " + getSuburbName(sx, sy) + " at " + startTile.name + " [" + sx + ", " + sy + "]." }
     ]
   };
+  initializePlayerCombatRecord(state.player).deaths = isZombie ? 1 : 0;
+  return state;
 }
 
 let masterStore = loadMasterStore();
@@ -240,6 +261,7 @@ if (!masterStore.slots[masterStore.activeSlotId]) {
   saveMasterStore();
 }
 let gameState = masterStore.slots[masterStore.activeSlotId];
+initializePlayerCombatRecord(gameState.player);
 
 function getBlockState(x, y) {
   const tile = getAuthenticTile(x, y);
@@ -317,14 +339,4 @@ function gainXP(amount) {
   gameState.player.totalXp += amount;
   // Level is determined by the number of purchased skills, not accumulated XP.
   gameState.player.level = Array.isArray(gameState.player.skills) ? gameState.player.skills.length : 0;
-}
-
-function killPlayer(reason) {
-  const p = gameState.player;
-  p.hp = 0;
-  p.isZombie = true;
-  p.prone = true;
-  p.infected = false;
-  p.maxHp = (hasSkill("flesh_rot") || hasSkill("body_building")) ? 60 : 50;
-  addLog(reason + " You have died and risen as a zombie!", "combat");
 }

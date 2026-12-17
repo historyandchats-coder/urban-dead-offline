@@ -285,6 +285,243 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
     assert.deepEqual(game.exceptions, []);
   });
 
+  await t.test('finishing blows use the correct attacker and victim faction counters', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      Object.assign(player, { x: 43, y: 16, inside: true, isZombie: false, prone: false,
+        infected: false, ap: 50, hp: 35, xp: 0, totalXp: 0, stats: {},
+        skills: ['headshot', 'feeding_drag', 'infectious_bite', 'rend_flesh'], inventory: [{ name: 'Knife' }] });
+      gameState.settings.infiniteAP = false;
+      gameState._combatTurnCounter = 0;
+      gameState._aiThrottleCounter = 0;
+      const victims = ['zombie', 'human', 'human', 'zombie'].map((faction, index) => ({
+        id: 'combat-victim-' + index, name: 'Combat Victim ' + index, faction, x: 43, y: 16, inside: true,
+        prone: false, hp: 1, maxHp: 50, weapon: 'Pistol'
+      }));
+      gameState.npcs = victims;
+      renderAll();
+      const attack = (index, buttonLabel, weapon) => {
+        document.getElementById('sel-target').value = victims[index].id;
+        if (weapon) document.getElementById('sel-weapon').value = weapon;
+        Array.from(document.querySelectorAll('button[onclick^="attackNPC("]'))
+          .find(button => button.textContent === buttonLabel).click();
+      };
+      const originalRandom = Math.random;
+      try {
+        Math.random = () => 0;
+        attack(0, 'Attack', '0');
+        attack(1, 'Attack', 'punch');
+        player.isZombie = true;
+        renderAll();
+        attack(2, 'Bite');
+        attack(3, 'Claw');
+      } finally {
+        Math.random = originalRandom;
+      }
+      const saved = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY)).slots[masterStore.activeSlotId];
+      return { stats: saved.player.stats, hp: player.hp, xp: player.xp, ap: player.ap,
+        victims: victims.map(npc => [npc.faction, npc.prone, npc.hp, !!npc.headshot, !!npc.infected]),
+        knownZombie: !!player.knownZombies[victims[0].id],
+        scent: player.scentContacts.find(contact => contact.id === victims[2].id)?.name };
+    });
+    assert.deepEqual(result.stats, {
+      survivorsKilled: 2, zombiesKilled: 2, survivorsKilledAsSurvivor: 1, zombiesKilledAsSurvivor: 1,
+      survivorsKilledAsZombie: 1, zombiesKilledAsZombie: 1, revivesGiven: 0, deaths: 0
+    });
+    assert.deepEqual(result.victims, [
+      ['zombie', true, 0, true, false], ['zombie', true, 50, false, false],
+      ['zombie', true, 50, false, true], ['zombie', true, 0, true, false]
+    ]);
+    assert.deepEqual([result.hp, result.xp, result.ap], [38, 50, 46]);
+    assert.equal(result.knownZombie, true);
+    assert.equal(result.scent, 'Combat Victim 2');
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('combat preserves weapon accuracy, ammo, and the fixed crowbar barricade chance', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      Object.assign(player, { x: 43, y: 16, inside: true, isZombie: false, prone: false, infected: false });
+      const npc = { id: 'armored-survivor', name: 'Armored Survivor', faction: 'human', x: 43, y: 16,
+        inside: true, prone: false, hp: 50, maxHp: 50, weapon: 'Pistol', inventory: [{ name: 'Flak Jacket' }] };
+      gameState.npcs = [npc];
+      const attempt = (item, skills, roll) => {
+        Object.assign(npc, { prone: false, hp: 50 });
+        Object.assign(player, { ap: 50, skills, inventory: [item] });
+        gameState._combatTurnCounter = 0;
+        Math.random = () => roll;
+        attackNPC(npc.id, '0');
+        return [50 - npc.hp, item.ammo ?? null, player.ap, gameState._combatTurnCounter];
+      };
+      const originalRandom = Math.random;
+      try {
+        const knife = [
+          attempt({ name: 'Knife' }, [], 0.20)[0],
+          attempt({ name: 'Knife' }, [], 0.19)[0],
+          attempt({ name: 'Knife' }, ['hand_to_hand'], 0.34)[0],
+          attempt({ name: 'Knife' }, ['hand_to_hand', 'knife_combat'], 0.49)[0]
+        ];
+        const training = ['hand_to_hand', 'axe_prof'];
+        const axe = [attempt({ name: 'Fire Axe' }, training, 0.40)[0], attempt({ name: 'Fire Axe' }, training, 0.39)[0]];
+        const crowbar = [
+          attempt({ name: 'Crowbar' }, ['hand_to_hand'], 0.20)[0],
+          attempt({ name: 'Crowbar' }, ['hand_to_hand'], 0.19)[0]
+        ];
+        const gunSkills = ['basic_firearms', 'pistol_train', 'advanced_pistol_train'];
+        const pistol = [attempt({ name: 'Pistol', ammo: 1 }, gunSkills, 0.70),
+          attempt({ name: 'Pistol', ammo: 1 }, gunSkills, 0.69),
+          attempt({ name: 'Pistol', ammo: 0 }, gunSkills, 0)];
+
+        player.inventory = [{ name: 'Crowbar' }];
+        const block = getBlockState(player.x, player.y);
+        block.mod.barricade = 4;
+        renderAll();
+        const select = document.getElementById('cade-weapon');
+        select.value = '0';
+        const label = select.selectedOptions[0].textContent;
+        Math.random = () => 0.19;
+        document.querySelector('button[onclick="humanBarricadeAttack()"]').click();
+        return { knife, axe, crowbar, pistol, barricade: [label, block.mod.barricade],
+          knifeBaseAfterOtherWeapons: ITEMS_INFO.Knife.acc };
+      } finally {
+        Math.random = originalRandom;
+      }
+    });
+    assert.deepEqual(result.knife, [0, 2, 2, 2]);
+    assert.deepEqual(result.axe, [0, 3]);
+    assert.deepEqual(result.crowbar, [0, 2]);
+    assert.deepEqual(result.pistol, [[0, 0, 49, 1], [4, 0, 49, 1], [0, 0, 49, 0]]);
+    assert.deepEqual(result.barricade, ['Crowbar (20%)', 3]);
+    assert.equal(result.knifeBaseAfterOtherWeapons, 25);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('deaths count once in each faction and during a voluntary jump', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      Object.assign(player, { x: 43, y: 16, inside: true, isZombie: false, prone: false, jumpPending: false,
+        hp: 3, maxHp: 50, ap: 50, stats: { deaths: 2 }, infected: false,
+        skills: ['body_building', 'ankle_grab'], safehouse: { x: 43, y: 16, name: 'Test safehouse', scouted: true },
+        inventory: [{ name: 'Flak Jacket' }] });
+      gameState.settings.infiniteAP = false;
+      const npc = { id: 'death-test-attacker', name: 'Death Test Attacker', faction: 'zombie', x: 43, y: 16,
+        inside: true, prone: false, hp: 50, maxHp: 50, skills: ['infectious_bite'], weapon: 'Pistol' };
+      gameState.npcs = [npc];
+      const nextTurn = () => document.querySelector('button[onclick="advanceWorldTurn(1)"]').click();
+      const snapshot = () => [player.stats.deaths, player.hp, player.maxHp, player.isZombie, player.prone, player.ap];
+      const originalRandom = Math.random;
+      try {
+        Math.random = () => 0;
+        nextTurn();
+        const killedAsSurvivor = [...snapshot(), player.infected, player.safehouse.scouted];
+        nextTurn();
+        const whileProne = player.stats.deaths;
+        player.headshot = true;
+        document.querySelector('button[onclick^="standUpZombie"]').click();
+        const stoodUp = [...snapshot(), player.headshot];
+
+        npc.faction = 'human';
+        player.hp = 4;
+        nextTurn();
+        const killedAsZombie = snapshot();
+
+        gameState.npcs = [];
+        Object.assign(player, { isZombie: false, prone: false, hp: 20 });
+        renderAll();
+        document.querySelector('button[onclick*="jumpFromBuilding()"]').click();
+        const jumped = [...snapshot(), player.jumpPending, player.inside];
+        document.querySelector('button[onclick="riseAfterJump()"]').click();
+        const rose = [...snapshot(), player.jumpPending];
+
+        Object.assign(player, { isZombie: false, prone: false, inside: true, infected: true, hp: 1 });
+        renderAll();
+        document.querySelector('button[onclick*="jumpFromBuilding()"]').click();
+        const infectionBeforeJump = [...snapshot(), player.jumpPending, player.inside];
+        const persisted = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY)).slots[masterStore.activeSlotId];
+        const newZombie = createFreshGameState('Zombie Test', 'Zombie Test', 'Zombie', 14).player;
+        return { killedAsSurvivor, whileProne, stoodUp, killedAsZombie, jumped, rose, infectionBeforeJump,
+          savedDeaths: persisted.player.stats.deaths, startingZombie: [newZombie.startedAsZombie, newZombie.stats.deaths] };
+      } finally {
+        Math.random = originalRandom;
+      }
+    });
+    assert.deepEqual(result.killedAsSurvivor, [3, 0, 60, true, true, 50, false, false]);
+    assert.equal(result.whileProne, 3);
+    assert.deepEqual(result.stoodUp, [3, 60, 60, true, false, 44, false]);
+    assert.deepEqual(result.killedAsZombie, [4, 0, 60, true, true, 44]);
+    assert.deepEqual(result.jumped, [5, 0, 60, false, true, 43, true, false]);
+    assert.deepEqual(result.rose, [5, 60, 60, true, false, 43, false]);
+    assert.deepEqual(result.infectionBeforeJump, [6, 0, 60, true, true, 42, false, true]);
+    assert.equal(result.savedDeaths, 6);
+    assert.deepEqual(result.startingZombie, [true, 1]);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('revives count only a successful syringe use on an eligible prone zombie', async () => {
+    const result = await game.run(() => {
+      const player = gameState.player;
+      Object.assign(player, { x: 43, y: 16, inside: true, isZombie: false, prone: false, infected: false,
+        jumpPending: false, binocularsActive: false, hp: 50,
+        ap: 50, xp: 0, totalXp: 0, skills: [], stats: { revivesGiven: 2 },
+        inventory: [{ name: 'Revivification Syringe' }, { name: 'Revivification Syringe' }] });
+      const [standing, prone, rotter] = ['Standing', 'Prone', 'Rotter'].map((name, index) => ({
+        id: 'revive-test-' + index, name, faction: 'zombie', x: 43, y: 16, inside: true,
+        hp: index ? 0 : 50, maxHp: 50, prone: index > 0, brain_rot: index === 2
+      }));
+      gameState.npcs = [standing, prone, rotter];
+      const block = getBlockState(43, 16);
+      Object.assign(block.mod, { generator: true, fuel: 0 });
+      renderAll();
+      const inject = target => {
+        const selection = document.getElementById('syr-tgt-0');
+        selection.value = target.id;
+        selection.parentElement.querySelector('button').click();
+      };
+      const snapshot = () => [player.stats.revivesGiven, player.ap, player.inventory.length, player.xp];
+      const originalRandom = Math.random;
+      try {
+        inject(prone);
+        const noLabExperience = snapshot();
+        player.skills.push('lab_exp');
+        inject(standing);
+        const standingRejected = snapshot();
+        Math.random = () => 0.44;
+        inject(prone);
+        const fumbled = [...snapshot(), prone.faction];
+        Math.random = () => 0.45;
+        useItem(0);
+        const successful = [...snapshot(), standing.faction, prone.faction, prone.hp, prone.prone, prone.behavior];
+
+        player.skills = ['necrotech'];
+        player.inventory.push({ name: 'Revivification Syringe' });
+        renderAll();
+        inject(rotter);
+        const unpoweredRotter = snapshot();
+        block.mod.fuel = 1;
+        inject(rotter);
+        const noNecroNet = snapshot();
+        player.skills.push('necronet');
+        Math.random = () => 0;
+        inject(rotter);
+        const successfulRotter = [...snapshot(), rotter.faction, rotter.hp];
+        const saved = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY)).slots[masterStore.activeSlotId];
+        return { noLabExperience, standingRejected, fumbled, successful, unpoweredRotter, noNecroNet,
+          successfulRotter, savedRevives: saved.player.stats.revivesGiven };
+      } finally {
+        Math.random = originalRandom;
+      }
+    });
+    assert.deepEqual(result.noLabExperience, [2, 50, 2, 0]);
+    assert.deepEqual(result.standingRejected, [2, 50, 2, 0]);
+    assert.deepEqual(result.fumbled, [2, 49, 1, 0, 'zombie']);
+    assert.deepEqual(result.successful, [3, 48, 0, 10, 'zombie', 'human', 25, false, 'fighter']);
+    assert.deepEqual(result.unpoweredRotter, [3, 48, 1, 10]);
+    assert.deepEqual(result.noNecroNet, [3, 48, 1, 10]);
+    assert.deepEqual(result.successfulRotter, [4, 47, 0, 20, 'human', 25]);
+    assert.equal(result.savedRevives, 4);
+    assert.deepEqual(game.exceptions, []);
+  });
+
   await t.test('repair uses the ruin age and requires power in dark buildings', async () => {
     const result = await game.run(() => {
       const player = gameState.player;

@@ -96,36 +96,6 @@
     }));
   };
 
-  // Jumping is available from hotels/motels, named buildings, NecroTech buildings, and towers. The body remains prone until the player
-  // explicitly chooses to rise as a zombie.
-  window.jumpFromBuilding=function(){
-    const p=gameState.player,b=getBlockState(p.x,p.y);
-    if(p.isZombie||p.prone||!p.inside||!eligibleJump(b))return;
-    if(!spendAP(1))return;
-    p.hp=0;p.prone=true;p.jumpPending=true;p.infected=false;
-    p.stats=p.stats||{};p.stats.deaths=(p.stats.deaths||0)+1;
-    addLog('You leap from the building. Your body lies prone; you may choose to rise as a zombie.','combat');
-    renderAll();
-  };
-  window.riseAfterJump=function(){
-    const p=gameState.player;
-    if(!p.jumpPending||!p.prone||p.isZombie)return;
-    p.isZombie=true;p.prone=false;p.jumpPending=false;p.infected=false;
-    p.maxHp=(hasSkill('flesh_rot')||hasSkill('body_building'))?60:50;p.hp=p.maxHp;
-    addLog('You rise from the body as a zombie.','combat');
-    renderAll();
-  };
-  const baseRenderForJump=renderAll;
-  renderAll=function(){
-    baseRenderForJump();
-    const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
-    if(!box)return;
-    if(p.jumpPending&&p.prone&&!p.isZombie){
-      renderJumpRecovery('Your body lies prone after the fall. You can choose to rise as a zombie.');
-    }else if(!p.isZombie&&!p.prone&&p.inside&&eligibleJump(b)){
-      appendAction('<div class="action-row"><button onclick="jumpFromBuilding()">Jump from Building (1 AP)</button></div>');
-    }
-  };
   const moveBeforeJump=movePlayer;
   movePlayer=function(x,y){if(gameState.player.jumpPending){addLog('You must rise as a zombie before moving.','sys');renderAll();return;}return moveBeforeJump(x,y);};
 

@@ -3,20 +3,8 @@
   const esc2 = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const known = npc => !!(npc && (npc.faction !== 'zombie' || gameState.player.contacts?.[npc.id] || gameState.player.knownZombies?.[npc.id]));
   const npcLabel = npc => npc.faction === 'zombie' && !known(npc) ? 'Unknown Zombie' : npc.name;
-  function revealZombie(npc){
-    if(!npc || npc.faction!=='zombie') return;
-    gameState.player.knownZombies = gameState.player.knownZombies || {};
-    gameState.player.knownZombies[npc.id] = true;
-  }
-
   // Rend Flesh: zombie hand/claw attacks inflict one additional point of damage.
   if(!SKILLS_DB.some(x=>x.id==='rend_flesh')) SKILLS_DB.push({id:'rend_flesh',name:'Rend Flesh',cat:'Zombie',desc:'Hand attacks deal an extra 1 damage.'});
-  const priorAttackNPC = attackNPC;
-  attackNPC = function(npcId, weaponMode){
-    const target=gameState.npcs.find(n=>n.id===npcId);
-    if(target && target.faction==='zombie') revealZombie(target);
-    return priorAttackNPC(npcId,weaponMode);
-  };
   // Keep zombie identities concealed until a permitted reveal event.
   const priorInspectNPC = inspectNPC;
   inspectNPC = function(npcId){
@@ -34,30 +22,6 @@
     if(npc && npc.faction==='zombie') revealZombie(npc);
     return priorToggleContact(id);
   };
-  // DNA extraction and revivification are explicit identity-reveal actions.
-  const priorUseItem = useItem;
-  useItem = function(idx,targetId=null){
-    const p=gameState.player, item=p.inventory[idx];
-    if(item && item.name==='DNA Extractor'){
-      const z=gameState.npcs.find(n=>n.x===p.x&&n.y===p.y&&n.inside===p.inside&&n.faction==='zombie');
-      if(z && (p.ap>0 || gameState.settings.infiniteAP)) revealZombie(z);
-    }
-    if(item && item.name==='Revivification Syringe'){
-      const z=targetId && targetId!=='self' ? gameState.npcs.find(n=>n.id===targetId) : gameState.npcs.find(n=>n.x===p.x&&n.y===p.y&&n.inside===p.inside&&n.faction==='zombie');
-      if(z) revealZombie(z);
-    }
-    return priorUseItem(idx,targetId);
-  };
-  // A zombie that actually claws the player has revealed itself.
-  const priorAddLog = addLog;
-  addLog = function(message,type){
-    if(typeof message==='string' && message.includes('clawed you')){
-      const m=message.match(/inspectNPC\('([^']+)'\)/);
-      if(m){const n=gameState.npcs.find(x=>x.id===m[1]);if(n)revealZombie(n);}
-    }
-    return priorAddLog(message,type);
-  };
-
   // Construction is a learned skill; each attempt can fail after spending its AP.
   barricadeBuilding = function(){
     const p=gameState.player,b=getBlockState(p.x,p.y);
@@ -66,21 +30,6 @@
     if(!spendAP(1))return;
     if(Math.random()<0.78){b.mod.barricade++;gainXP(1);addLog('You successfully reinforce the barricades. '+BARRICADE_NAMES[b.mod.barricade]+' (+1 XP)','normal');}
     else addLog('Your attempt to reinforce the barricades fails; the materials do not hold.','sys');
-    advanceWorldTurn(1, "action");
-  };
-  // Both human dismantling and zombie barricade attacks have a failure chance.
-  dismantleBarricade = function(){
-    const p=gameState.player,b=getBlockState(p.x,p.y);
-    if(!b.info.enterable || b.mod.barricade<=0)return;
-    if(p.isZombie && b.mod.barricade===1 && !hasSkill('memories_life')){addLog('These are closed doors, not barricades. You need Memories of Life to open them.','sys');renderAll();return;}
-    if(!spendAP(1))return;
-    const crowbar=p.inventory.some(i=>i.name==='Crowbar');
-    const chance=p.isZombie?0.72:(crowbar?0.82:0.62);
-    if(Math.random()<chance){
-      b.mod.barricade=Math.max(0,b.mod.barricade-1);
-      if(p.isZombie)gainXP(1);
-      addLog((p.isZombie?'You claw and smash at the barricades. ':'You manage to dismantle part of the barricade. ')+BARRICADE_NAMES[b.mod.barricade]+(p.isZombie?' (+1 XP)':''),'combat');
-    }else addLog(p.isZombie?'You claw at the barricades, but they hold firm.':'You struggle with the barricades, but fail to shift them.','normal');
     advanceWorldTurn(1, "action");
   };
   // Closed doors (level 1) require Memories of Life for zombies; actual barricades must be smashed.
