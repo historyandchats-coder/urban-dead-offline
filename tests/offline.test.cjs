@@ -1038,4 +1038,162 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
       [result.firstId, [result.firstId]]);
     assert.deepEqual(game.exceptions, []);
   });
+
+  await t.test('contacts open one dialog at a time and additions and removals survive reload', async () => {
+    const result = await game.run(() => {
+      gameState.settings.autoTick = false;
+      restartUrbanAutoTimer();
+      const npc = gameState.npcs.find(character => character.faction === 'human');
+      const contactLink = document.querySelector('a[href="#modal-contacts"]');
+      const click = (root, label) => [...document.querySelectorAll(`${root} button`)]
+        .find(button => button.textContent.includes(label)).click();
+      inspectNPC(npc.id);
+      click('#prof-body', 'Add to Contacts');
+      openModal('modal-contacts');
+      closeModals();
+      contactLink.focus();
+      contactLink.click();
+      click('#contacts-body', 'Open Profile');
+      const visibility = ['modal-profile', 'modal-contacts'].map(id => getComputedStyle(document.getElementById(id)).display);
+      const focusInProfile = document.activeElement.id;
+      click('#prof-body', 'Back to Contacts');
+      const focusBackInContacts = document.activeElement.id;
+      click('#contacts-body', 'Open Profile');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      const focusReturned = document.activeElement === contactLink;
+      inspectNPC(npc.id);
+      const backFromDirectOpen = document.getElementById('prof-body').textContent.includes('Back to Contacts');
+      return { id: npc.id, visibility, focusInProfile, focusBackInContacts, focusReturned, backFromDirectOpen };
+    });
+    assert.deepEqual(result.visibility, ['block', 'none']);
+    assert.equal(result.focusInProfile, 'prof-title');
+    assert.equal(result.focusBackInContacts, 'contacts-title');
+    assert.equal(result.focusReturned, true);
+    assert.equal(result.backFromDirectOpen, false);
+
+    await game.reload();
+    const reloaded = await game.run(id => {
+      const hadContact = Object.hasOwn(gameState.player.contacts, id);
+      openModal('modal-contacts');
+      [...document.querySelectorAll('#contacts-body button')].find(button => button.textContent === 'Open Profile').click();
+      [...document.querySelectorAll('#prof-body button')].find(button => button.textContent === 'Remove Contact').click();
+      return hadContact;
+    }, result.id);
+    assert.equal(reloaded, true);
+    await game.reload();
+    assert.equal(await game.run(id => Object.hasOwn(gameState.player.contacts, id), result.id), false);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('pre-split contacts still open and unavailable entries can be removed', async () => {
+    const saved = structuredClone(preSplitSaves);
+    const scout = saved.slots.slot_1;
+    const scoutContact = scout.npcs[0];
+    scout.player.contacts = {
+      [scoutContact.id]: { name: 'Older contact name', role: scoutContact.role },
+      former_contact: { name: 'Lost & Found', role: 'Medic' }
+    };
+    await game.run(fixture => localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(fixture)), saved);
+    await game.reload();
+    const result = await game.run(() => {
+      openModal('modal-contacts');
+      const rows = [...document.querySelectorAll('#contacts-body li')];
+      const missing = rows.find(row => row.textContent.includes('Lost & Found'));
+      const loaded = rows.find(row => row !== missing);
+      const details = { liveName: loaded.querySelector('strong').textContent, missing: missing.textContent,
+        missingButtons: [...missing.querySelectorAll('button')].map(button => button.textContent) };
+      missing.querySelector('button').click();
+      details.remaining = document.querySelectorAll('#contacts-body li').length;
+      document.querySelector('#contacts-body button').click();
+      details.opened = document.getElementById('prof-title').textContent;
+      return details;
+    });
+    assert.equal(result.liveName, scoutContact.name);
+    assert.match(result.missing, /Lost & Found.*Unavailable in this save/);
+    assert.deepEqual(result.missingButtons, ['Remove']);
+    assert.equal(result.remaining, 1);
+    assert.equal(result.opened, `Profile: ${scoutContact.name}`);
+    await game.reload();
+    assert.deepEqual(await game.run(() => Object.keys(gameState.player.contacts)), [scoutContact.id]);
+    assert.equal(await game.run(() => Object.keys(masterStore.slots.slot_2.player.contacts).length), 0);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('player and NPC profile fields save once and unknown zombies conceal their identity', async () => {
+    const result = await game.run(() => {
+      const contact = gameState.npcs.find(npc => npc.faction === 'human');
+      const zombie = gameState.npcs.find(npc => npc.faction === 'zombie');
+      // Older saves may contain only a handful of NPCs.
+      if (!zombie) {
+        gameState.npcs.push({ ...contact, id: 'unknown_zombie', name: 'Secret Zombie', faction: 'zombie', role: 'Undead' });
+      }
+      const unknown = zombie ?? gameState.npcs.at(-1);
+      document.querySelector('a[href="#modal-profile"]').click();
+      const selfForm = document.querySelector('#prof-body form');
+      selfForm.elements.namedItem('name').value = 'Mira & Co';
+      selfForm.elements.namedItem('group').value = 'Park Medics';
+      selfForm.elements.namedItem('bio').value = 'Human <appearance>';
+      selfForm.elements.namedItem('zombieBio').value = 'Zombie appearance';
+      selfForm.requestSubmit();
+
+      inspectNPC(contact.id);
+      const npcForm = document.querySelector('#prof-body form');
+      const editControls = [npcForm.querySelectorAll('[name=name]').length, document.querySelectorAll('#prof-body button[type=submit]').length];
+      const shownCombat = Boolean([...document.querySelectorAll('#prof-body h4')].find(h => h.textContent === 'Combat record'));
+      npcForm.elements.namedItem('name').value = 'Sarah Vance';
+      npcForm.elements.namedItem('group').value = 'Local Medics';
+      npcForm.elements.namedItem('bio').value = '<description> & details';
+      npcForm.requestSubmit();
+
+      inspectNPC(unknown.id);
+      const body = document.getElementById('prof-body');
+      const concealment = [document.getElementById('prof-title').textContent,
+        !!body.querySelector('form'), body.innerHTML.includes(unknown.name)];
+      [...body.querySelectorAll('button')].find(button => button.textContent === 'Add to Contacts').click();
+      const revealed = [document.getElementById('prof-title').textContent, !!body.querySelector('form')];
+      const expectedTitle = `Profile: ${unknown.name}`;
+      return { contactId: contact.id, zombieId: unknown.id, editControls, shownCombat, concealment, revealed, expectedTitle };
+    });
+    assert.deepEqual(result.editControls, [1, 1]);
+    assert.equal(result.shownCombat, true);
+    assert.deepEqual(result.concealment, ['Profile: Unknown Zombie', false, false]);
+    assert.deepEqual(result.revealed, [result.expectedTitle, true]);
+    await game.reload();
+    assert.deepEqual(await game.run(({ contactId, zombieId }) => {
+      const player = gameState.player;
+      const contact = gameState.npcs.find(npc => npc.id === contactId);
+      const savedName = gameState.slotLabel;
+      gameState.settings.showCombatRecord = false;
+      inspectNPC(contactId);
+      return { savedName, player: [player.name, player.group, player.bio, player.zombieBio],
+        npc: [contact.name, contact.group, document.querySelector('#prof-body textarea').value],
+        known: player.knownZombies[zombieId], hasCombat: document.getElementById('prof-body').textContent.includes('Combat record') };
+    }, result), {
+      savedName: 'Mira & Co', player: ['Mira & Co', 'Park Medics', 'Human <appearance>', 'Zombie appearance'],
+      npc: ['Sarah Vance', 'Local Medics', '<description> & details'], known: true, hasCombat: false
+    });
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('NPC jump and rise controls keep the profile and its contact navigation', async () => {
+    const result = await game.run(() => {
+      const npc = gameState.npcs.find(character => character.faction === 'human');
+      Object.assign(npc, { x: 43, y: 16, inside: true, prone: false });
+      gameState.player.contacts[npc.id] = { name: npc.name, role: npc.role };
+      openModal('modal-contacts');
+      document.querySelector('#contacts-body button').click();
+      const click = label => [...document.querySelectorAll('#prof-body button')]
+        .find(button => button.textContent === label).click();
+      click('Jump from Building');
+      const afterJump = [npc.prone, npc.hp, npc.jumpPending];
+      click('Rise as a Zombie');
+      const afterRise = [npc.faction, npc.prone, npc.jumpPending];
+      click('← Back to Contacts');
+      return { afterJump, afterRise, currentList: document.getElementById('contacts-body').textContent };
+    });
+    assert.deepEqual(result.afterJump, [true, 0, true]);
+    assert.deepEqual(result.afterRise, ['zombie', false, false]);
+    assert.match(result.currentList, /Undead/);
+    assert.deepEqual(game.exceptions, []);
+  });
 });

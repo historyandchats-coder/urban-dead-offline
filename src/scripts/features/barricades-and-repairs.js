@@ -85,25 +85,6 @@
     gainXP(1);addLog('You repair the building with your Toolbox ('+cost+' AP). (+1 XP)','heal');advanceWorldTurn(1, "action");
   };
 
-  // Character name in the status sentence uses the classic #f99 pink.
-
-  // Rebuild self profile with separate survivor/zombie kill totals and revive/death history.
-  inspectPlayerProfile=function(){
-    const p=gameState.player,st=ensureCombatStats(p),skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
-    document.getElementById('prof-title').textContent='Profile: '+p.name;
-    document.getElementById('prof-body').innerHTML='<table style="width:100%;border-collapse:collapse;margin-bottom:8px">'+
-      '<tr><td><b>Class:</b></td><td>'+(p.isZombie?'Zombie':esc(p.charClass))+' (Level '+p.level+')</td></tr>'+
-      '<tr><td><b>Group:</b></td><td><input id="edit-grp" value="'+esc(p.group)+'" style="width:240px"></td></tr>'+
-      '<tr><td><b>Total XP:</b></td><td>'+p.totalXp+' XP ('+p.xp+' available)</td></tr>'+
-      '<tr><td><b>Skills:</b></td><td>'+esc(skills.join(', ')||'None')+'</td></tr></table>'+
-      '<h4>Combat record</h4><p><b>As a Survivor</b><br>Survivors killed: '+st.survivorsKilled+'<br>Zombies killed: '+st.zombiesKilled+'</p>'+
-      '<p><b>As a Zombie</b><br>Survivors killed: '+st.survivorsKilled+'<br>Zombies killed: '+st.zombiesKilled+'</p>'+
-      '<p>Revives given: '+st.revivesGiven+'<br>Times died: '+st.deaths+(p.startedAsZombie?'<br>First died: during the early outbreaks':'')+'</p>'+
-      '<p><b>Character name</b><br><input id="edit-char-name" maxlength="40" value="'+esc(p.name)+'" style="width:100%"></p>'+
-      '<p><b>Human appearance</b><br><textarea id="edit-char-bio" maxlength="500" rows="3" style="width:100%">'+esc(p.bio||'')+'</textarea></p>'+
-      '<p><b>Zombie appearance</b><br><textarea id="edit-zombie-bio" maxlength="500" rows="3" style="width:100%">'+esc(p.zombieBio||'')+'</textarea></p><button onclick="saveCharacterDescription()">Save Profile</button>';
-  };
-
   // City statistics modal and navigation button.
   const statsButton=document.createElement('a');statsButton.className='y';statsButton.textContent='Stats';statsButton.href='javascript:void(0)';statsButton.onclick=()=>openCityStats();
   const nav=document.querySelector('#status-box')?.parentElement;

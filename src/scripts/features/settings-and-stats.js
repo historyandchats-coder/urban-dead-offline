@@ -1,5 +1,5 @@
 /* User-requested completion patch: configurable simulation, pickup rules,
-   bulk dropping, profiles, contact navigation, live statistics and visibility. */
+   bulk dropping, live statistics and visibility. */
 (function () {
   'use strict';
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -103,71 +103,6 @@
         row.appendChild(qty); row.appendChild(all);
       }
     }
-  };
-
-  // Player and AI profiles share the same classic-style presentation. NPC edits
-  // are saved to the current character slot; contact navigation is retained.
-  window.saveNPCProfile = function (id) {
-    const n=(gameState.npcs||[]).find(x=>x.id===id); if(!n)return;
-    const name=document.getElementById('npc-edit-name')?.value.trim();
-    if(!name){addLog('A character name cannot be blank.','sys');return;}
-    n.name=name;
-    n.group=document.getElementById('npc-edit-group')?.value||'';
-    n.bio=document.getElementById('npc-edit-bio')?.value||'';
-    saveMasterStore(); addLog('AI character profile updated.','sys'); window.inspectNPC(id); renderAll();
-  };
-  const previousInspectNPC = inspectNPC;
-  inspectNPC = function (id) {
-    previousInspectNPC(id);
-    const n=(gameState.npcs||[]).find(x=>x.id===id), body=document.getElementById('prof-body');
-    if(!n||!body)return;
-    const title=document.getElementById('prof-title')?.textContent||'';
-    if (/Unknown Zombie/.test(title)) return;
-    if (window.__profileReturnToContacts) {
-      body.insertAdjacentHTML('beforeend','<p><button type="button" onclick="returnToContactsList()">← Back to Contacts</button></p>');
-    }
-    const st=ensureCombatStats(n);
-    body.insertAdjacentHTML('beforeend',
-      '<hr style="border-color:#555"><h4>Character details</h4>'+
-      '<p><b>Group</b><br><input id="npc-edit-group" value="'+esc(n.group||'')+'" style="width:100%"></p>'+
-      '<p><b>Character name</b><br><input id="npc-edit-name" maxlength="48" value="'+esc(n.name)+'" style="width:100%"></p>'+
-      '<p><b>Description</b><br><textarea id="npc-edit-bio" maxlength="500" rows="3" style="width:100%">'+esc(n.bio||'')+'</textarea></p>'+
-      (gameState.settings.showCombatRecord ? '<h4>Combat record</h4><p>Survivors killed: '+(st.survivorsKilled||0)+'<br>Zombies killed: '+(st.zombiesKilled||0)+'<br>Revives given: '+(st.revivesGiven||0)+'<br>Times died: '+(st.deaths||0)+'</p>' : '')+
-      '<button type="button" onclick="saveNPCProfile(\''+esc(id)+'\')">Save AI Profile</button>'
-    );
-  };
-  window.returnToContactsList = function () {
-    window.__profileReturnToContacts=false;
-    closeModals();
-    openModal('modal-contacts');
-  };
-  const previousContactsRender = renderContactsModal;
-  renderContactsModal = function () {
-    previousContactsRender();
-    const body=document.getElementById('contacts-body'); if(!body)return;
-    body.querySelectorAll('.slot-box').forEach(box=>{
-      box.style.cursor='pointer';
-      box.addEventListener('click',function(ev){
-        if(ev.target.closest('button')) return;
-        const btn=box.querySelector('button[onclick*="inspectNPC"]');
-        const match=btn&&btn.getAttribute('onclick').match(/inspectNPC\('([^']+)'\)/);
-        if(match){window.__profileReturnToContacts=true;inspectNPC(match[1]);}
-      });
-      const btn=box.querySelector('button[onclick*="inspectNPC"]');
-      if(btn){btn.textContent='Open Profile';btn.onclick=function(ev){ev.stopPropagation();const m=btn.getAttribute('onclick');const match=m&&m.match(/inspectNPC\('([^']+)'\)/);if(match){window.__profileReturnToContacts=true;inspectNPC(match[1]);}};}
-    });
-  };
-
-  // Player profile: split combat totals by the faction occupied at the time;
-  // the visibility switch hides the whole record without deleting its counters.
-  window.inspectPlayerProfile = function () {
-    const p=player(), st=ensureCombatStats(p), skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
-    const category=({Private:'Military',Medic:'Military',Scout:'Military',Doctor:'Science','Lab Tech':'Science',Cop:'Civilian',Firefighter:'Civilian',Consumer:'Civilian',Zombie:'Dead'})[p.charClass]||'Civilian';
-    const title=document.getElementById('prof-title'), body=document.getElementById('prof-body'); if(!title||!body)return;
-    title.textContent='Profile: '+p.name;
-    body.innerHTML='<table style="width:100%;border-collapse:collapse;margin-bottom:8px"><tr><td><b>Class:</b></td><td>'+(p.isZombie?'Zombie':esc(category+' ('+p.charClass+')'))+' (Level '+Number(p.level||1)+')</td></tr><tr><td><b>Group:</b></td><td><input id="edit-grp" value="'+esc(p.group||'')+'" style="width:100%"></td></tr><tr><td><b>Total XP:</b></td><td>'+Number(p.totalXp||0)+' XP ('+Number(p.xp||0)+' available)</td></tr><tr><td><b>Skills:</b></td><td>'+esc(skills.join(', ')||'None')+'</td></tr></table>'+
-      (gameState.settings.showCombatRecord ? '<h4>Combat record</h4><p><b>As a Survivor</b><br>Survivors killed: '+st.survivorsKilledAsSurvivor+'<br>Zombies killed: '+st.zombiesKilledAsSurvivor+'</p><p><b>As a Zombie</b><br>Survivors killed: '+st.survivorsKilledAsZombie+'<br>Zombies killed: '+st.zombiesKilledAsZombie+'</p><p>Revives given: '+st.revivesGiven+'<br>Times died: '+st.deaths+(p.startedAsZombie?'<br>First died: during the early outbreaks':'')+'</p>' : '<p><i>Combat record hidden in Settings.</i></p>')+
-      '<p><b>Character name</b><br><input id="edit-char-name" maxlength="40" value="'+esc(p.name)+'" style="width:100%"></p><p><b>Human appearance</b><br><textarea id="edit-char-bio" maxlength="500" rows="3" style="width:100%">'+esc(p.bio||'')+'</textarea></p><p><b>Zombie appearance</b><br><textarea id="edit-zombie-bio" maxlength="500" rows="3" style="width:100%">'+esc(p.zombieBio||'')+'</textarea></p><button onclick="saveCharacterDescription()">Save Profile</button>';
   };
 
   // Stats are recalculated from the active save every time the page is opened.

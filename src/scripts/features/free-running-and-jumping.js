@@ -1,6 +1,6 @@
 /* Final gameplay corrections: free-running, visibility, jumping, skills and profile rendering. */
 (function(){
-  const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
   const p=gameState.player;
 
   // Migrate old split Scout/Safehouse skill IDs into the single combined skill.
@@ -64,20 +64,6 @@
       }
     }));
   };
-  // Robust self-profile renderer. The former renderer referenced a block-local
-  // escape helper from a different closure, causing the visible fallback error.
-  window.inspectPlayerProfile=function(){
-    const pl=gameState.player, st=ensureCombatStats(pl);
-    const skills=(pl.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
-    const title=document.getElementById('prof-title'),body=document.getElementById('prof-body');if(!title||!body)return;
-    title.textContent='Profile: '+pl.name;
-    body.innerHTML='<table style="width:100%;border-collapse:collapse;margin-bottom:8px"><tr><td><b>Class:</b></td><td>'+(pl.isZombie?'Zombie':escapeHtml(pl.charClass))+' (Level '+Number(pl.level||0)+')</td></tr><tr><td><b>Group:</b></td><td><input id="edit-grp" value="'+escapeHtml(pl.group||'')+'" style="width:240px"></td></tr><tr><td><b>Total XP:</b></td><td>'+Number(pl.totalXp||0)+' XP ('+Number(pl.xp||0)+' available)</td></tr><tr><td><b>Skills:</b></td><td>'+escapeHtml(skills.join(', ')||'None')+'</td></tr></table>'+
-      '<h4>Combat record</h4><p><b>As a Survivor</b><br>Survivors killed: '+st.survivorsKilledAsSurvivor+'<br>Zombies killed: '+st.zombiesKilledAsSurvivor+'</p><p><b>As a Zombie</b><br>Survivors killed: '+st.survivorsKilledAsZombie+'<br>Zombies killed: '+st.zombiesKilledAsZombie+'</p><p>Revives given: '+st.revivesGiven+'<br>Times died: '+st.deaths+(pl.startedAsZombie?'<br>First died: during the early outbreaks':'')+'</p>'+
-      '<p><b>Character name</b><br><input id="edit-char-name" maxlength="40" value="'+escapeHtml(pl.name)+'" style="width:100%"></p><p><b>Human appearance</b><br><textarea id="edit-char-bio" maxlength="500" rows="3" style="width:100%">'+escapeHtml(pl.bio||'')+'</textarea></p><p><b>Zombie appearance</b><br><textarea id="edit-zombie-bio" maxlength="500" rows="3" style="width:100%">'+escapeHtml(pl.zombieBio||'')+'</textarea></p><button onclick="saveCharacterDescription()">Save Profile</button>';
-  };
-  window.openModal=function(id){const m=document.getElementById(id);if(!m)return;closeModals();m.style.display='block';try{if(id==='modal-profile')window.inspectPlayerProfile();else if(id==='modal-skills')renderSkillsModal();else if(id==='modal-map')renderMaltonMapModal();else if(id==='modal-contacts')renderContactsModal();else if(id==='modal-saves')renderSavesModal();else if(id==='modal-settings')renderSettingsModal();}catch(e){console.error('Modal error',e);if(id==='modal-profile'){const body=document.getElementById('prof-body');if(body)body.textContent='Profile could not be displayed.';}}};
-  // Click targets for both the pink character name and Profile link.
-  document.addEventListener('click',ev=>{const a=ev.target&&ev.target.closest?ev.target.closest('a'):null;if(!a)return;if(a.textContent.trim()==='Profile'||a.closest('#status-box')){ev.preventDefault();ev.stopImmediatePropagation();window.openModal('modal-profile');}},true);
   // Scent Death survey: show counts of standing zombies and bodies in a five-block radius.
   window.scentDeathSurvey=function(){const pl=gameState.player;if(!pl.isZombie||!hasSkill('scent_death'))return;if(!spendAP(1))return;const chars=gameState.npcs.filter(n=>Math.abs(n.x-pl.x)+Math.abs(n.y-pl.y)<=5),z=chars.filter(n=>n.faction==='zombie'&&!n.prone).length,b=chars.filter(n=>n.prone).length;addLog('Scent Death survey (within five blocks): '+z+' standing zombies and '+b+' dead bodies.','sys');advanceWorldTurn(1, "action");};
   // Knife is available in schools, hotels/motels, junkyards and mall stores.

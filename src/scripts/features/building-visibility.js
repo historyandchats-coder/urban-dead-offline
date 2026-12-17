@@ -1,27 +1,9 @@
 /* Gameplay corrections and persistence polish — December 2026 */
 (function(){
   const esc2 = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const known = npc => !!(npc && (npc.faction !== 'zombie' || gameState.player.contacts?.[npc.id] || gameState.player.knownZombies?.[npc.id]));
-  const npcLabel = npc => npc.faction === 'zombie' && !known(npc) ? 'Unknown Zombie' : npc.name;
+  const npcLabel = npc => npc.faction === 'zombie' && !isKnownNPC(npc) ? 'Unknown Zombie' : npc.name;
   // Rend Flesh: zombie hand/claw attacks inflict one additional point of damage.
   if(!SKILLS_DB.some(x=>x.id==='rend_flesh')) SKILLS_DB.push({id:'rend_flesh',name:'Rend Flesh',cat:'Zombie',desc:'Hand attacks deal an extra 1 damage.'});
-  // Keep zombie identities concealed until a permitted reveal event.
-  const priorInspectNPC = inspectNPC;
-  inspectNPC = function(npcId){
-    const npc=gameState.npcs.find(n=>n.id===npcId); if(!npc)return;
-    if(npc.faction==='zombie' && !known(npc)){
-      document.getElementById('prof-title').textContent='Profile: Unknown Zombie';
-      document.getElementById('prof-body').innerHTML='<p>An unidentified zombie. Its name is unknown until you add it to your contacts, scan it with a DNA Extractor, revivify it, or it attacks/interacts with you.</p><button onclick="toggleContact(\''+esc2(npc.id)+'\')">Add to Contacts</button>';
-      document.getElementById('modal-profile').style.display='block'; return;
-    }
-    return priorInspectNPC(npcId);
-  };
-  const priorToggleContact = toggleContact;
-  toggleContact = function(id){
-    const npc=gameState.npcs.find(n=>n.id===id);
-    if(npc && npc.faction==='zombie') revealZombie(npc);
-    return priorToggleContact(id);
-  };
   // Construction is a learned skill; each attempt can fail after spending its AP.
   barricadeBuilding = function(){
     const p=gameState.player,b=getBlockState(p.x,p.y);

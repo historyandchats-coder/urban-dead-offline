@@ -1,4 +1,4 @@
-/* v15 Comprehensive Patch: AI pacing & unique handles, fencing/doorless rules,
+/* v15 Comprehensive Patch: AI pacing, fencing/doorless rules,
    ruined free-running hazard, Mall store selection & Bargain Hunting,
    combat records, default group, class category, alphabetical inventory,
    event log filters, and suburb/coordinate display toggle. */
@@ -7,52 +7,6 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
   const pl = () => gameState.player;
-
-  // 1. UNIQUE USERNAMES & SLOWER AI REACTIONS
-  const HANDLE_PREFIXES = [
-    'Ash','Bale','Cinder','Crow','Dusk','Edge','Flint','Grim','Hollow','Iron',
-    'Jagged','Kestrel','Lich','Malton','Nether','Onyx','Pale','Quarry','Rust','Sable',
-    'Thorn','Umbra','Vesper','Warden','Yagoton','Zero','Cipher','Vortex','Reaper','Drifter',
-    'Specter','Nomad','Pilgrim','Strider','Outcast','Scav','Medic','Sarge','Doc','Tech'
-  ];
-  const HANDLE_SUFFIXES = [
-    'Runner','Walker','Hunter','Watch','Blade','Medic','Tech','Guard','Ghost','Hound',
-    '77','99','404','X','Prime','Zero','One','MK2','V2','Actual','Ops','Wolf','Fox','Hawk',
-    'Crow','Bane','Grim','Cold','Dead','Alive','Pulse','Spark','Bolt','Steel','Cross','Vane'
-  ];
-
-  function generateUniqueHandle(usedSet) {
-    for (let attempt = 0; attempt < 500; attempt++) {
-      const a = HANDLE_PREFIXES[Math.floor(Math.random() * HANDLE_PREFIXES.length)];
-      const b = HANDLE_SUFFIXES[Math.floor(Math.random() * HANDLE_SUFFIXES.length)];
-      const num = attempt > 60 ? String(Math.floor(10 + Math.random() * 890)) : '';
-      const sep = (attempt % 3 === 0) ? '_' : '';
-      const candidate = a + sep + b + num;
-      if (!usedSet.has(candidate.toLowerCase())) {
-        usedSet.add(candidate.toLowerCase());
-        return candidate;
-      }
-    }
-    const fallback = 'Survivor_' + Math.random().toString(36).slice(2, 8);
-    usedSet.add(fallback.toLowerCase());
-    return fallback;
-  }
-
-  function enforceAllUniqueHandles() {
-    const used = new Set();
-    if (pl() && pl().name) used.add(String(pl().name).toLowerCase());
-    for (const n of (gameState.npcs || [])) {
-      const raw = String(n.name || '').trim();
-      const looksGeneric = /^(Marcus|Elena|Sgt\. Miller|Dr\. Vance|Sarah|Darius|Kira|Hector|Nadia|Cole|Tessa|Gideon|Maya|Bram|Vesper|Orlok|Caleb|Rowan|Juno|Soren)\s+(Vance|Kerr|Mercer|Holloway|Frost|Graves|Steele|Reyes|Bishop|Cross|Sterling|Vane|Thorne|Murnau|Harker|Black)(\s+\d+)?$/i.test(raw)
-        || /^(Shambling Corpse|Rotter)\s*#\d+/i.test(raw);
-      if (!raw || looksGeneric || used.has(raw.toLowerCase())) {
-        n.name = generateUniqueHandle(used);
-      } else {
-        used.add(raw.toLowerCase());
-      }
-    }
-  }
-  enforceAllUniqueHandles();
 
   // 2. JUNKYARDS, ZOO BUILDINGS, CHURCHES & CATHEDRALS (DOORLESS / FENCED RULES)
   const isJunkyard = b => !!b && b.cls === 'junkyard0';
@@ -171,53 +125,12 @@
     advanceWorldTurn(1, "action");
   };
 
-  // 5. DEFAULT GROUP = NONE, CLASS CATEGORY IN PROFILE, ACCURATE COMBAT STATS
-  const CLASS_CATEGORIES = {
-    Private: 'Military',
-    Medic: 'Military',
-    Scout: 'Military',
-    Doctor: 'Science',
-    'Lab Tech': 'Science',
-    Cop: 'Civilian',
-    Firefighter: 'Civilian',
-    Consumer: 'Civilian',
-    Zombie: 'Dead'
-  };
-
+  // 5. DEFAULT GROUP FOR NEW CHARACTERS
   const prevCreateFresh = createFreshGameState;
   createFreshGameState = function (...args) {
     const fresh = prevCreateFresh(...args);
     fresh.player.group = '';
     return fresh;
-  };
-
-  window.inspectPlayerProfile = function () {
-    const p = pl();
-    const st = ensureCombatStats(p);
-    const cat = CLASS_CATEGORIES[p.charClass] || 'Civilian';
-    const classLabel = p.isZombie
-      ? `Zombie (formerly ${cat}: ${esc(p.charClass)})`
-      : `${cat} (${esc(p.charClass)})`;
-    const skills = (p.skills || []).map(id => SKILLS_DB.find(x => x.id === id)?.name || id);
-    const title = document.getElementById('prof-title');
-    const body = document.getElementById('prof-body');
-    if (!title || !body) return;
-    title.textContent = 'Profile: ' + p.name;
-    body.innerHTML =
-      `<table style="width:100%;border-collapse:collapse;margin-bottom:8px">` +
-      `<tr><td><b>Class:</b></td><td>${classLabel} (Level ${Number(p.level || 1)})</td></tr>` +
-      `<tr><td><b>Group:</b></td><td><input id="edit-grp" placeholder="None" value="${esc(p.group || '')}" style="width:240px"></td></tr>` +
-      `<tr><td><b>Total XP:</b></td><td>${Number(p.totalXp || 0)} XP (${Number(p.xp || 0)} available)</td></tr>` +
-      `<tr><td><b>Skills:</b></td><td>${esc(skills.join(', ') || 'None')}</td></tr>` +
-      `</table>` +
-      `<h4>Combat record</h4>` +
-      `<p><b>As a Survivor</b><br>Survivors killed: ${st.survivorsKilledAsSurvivor}<br>Zombies killed: ${st.zombiesKilledAsSurvivor}</p>` +
-      `<p><b>As a Zombie</b><br>Survivors killed: ${st.survivorsKilledAsZombie}<br>Zombies killed: ${st.zombiesKilledAsZombie}</p>` +
-      `<p>Revives given: ${st.revivesGiven}<br>Times died: ${st.deaths}${p.startedAsZombie ? '<br>First died: during the early outbreaks' : ''}</p>` +
-      `<p><b>Character name</b><br><input id="edit-char-name" maxlength="40" value="${esc(p.name)}" style="width:100%"></p>` +
-      `<p><b>Human appearance</b><br><textarea id="edit-char-bio" maxlength="500" rows="3" style="width:100%">${esc(p.bio || '')}</textarea></p>` +
-      `<p><b>Zombie appearance</b><br><textarea id="edit-zombie-bio" maxlength="500" rows="3" style="width:100%">${esc(p.zombieBio || '')}</textarea></p>` +
-      `<button onclick="saveCharacterDescription()">Save Profile</button>`;
   };
 
   // 6. SETTINGS: LOCATION COORDS/SUBURB TOGGLE (DEFAULT OFF) & EVENT LOG FILTERS

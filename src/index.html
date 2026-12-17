@@ -31,8 +31,8 @@
 
         <p style="margin:6px 0;">
           <a class="y" onclick="openModal('modal-skills')">Buy skills (<span id="nav-xp">0</span> XP)</a>
-          <a class="y" onclick="openModal('modal-profile')">Profile</a>
-          <a class="y" onclick="openModal('modal-contacts')">Contacts</a>
+          <a class="y" href="#modal-profile" onclick="event.preventDefault();openModal('modal-profile')">Profile</a>
+          <a class="y" href="#modal-contacts" onclick="event.preventDefault();openModal('modal-contacts')">Contacts</a>
           <a class="y" onclick="openModal('modal-map')">Malton Map</a>
         </p>
         <p style="margin:6px 0;">
@@ -111,11 +111,11 @@
 </div>
 
 <!-- MODAL: PROFILE -->
-<div id="modal-profile" class="modal-bg">
-  <div class="modal-card">
+<div id="modal-profile" class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="prof-title">
+  <div class="modal-card character-card">
     <div class="modal-top">
-      <h3 id="prof-title">Character Profile</h3>
-      <button onclick="closeModals()">Close</button>
+      <h3 id="prof-title" tabindex="-1">Character Profile</h3>
+      <button type="button" onclick="closeModals()">Close</button>
     </div>
     <div id="prof-body"></div>
   </div>
@@ -134,11 +134,11 @@
 </div>
 
 <!-- MODAL: CONTACTS -->
-<div id="modal-contacts" class="modal-bg">
-  <div class="modal-card">
+<div id="modal-contacts" class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="contacts-title">
+  <div class="modal-card character-card">
     <div class="modal-top">
-      <h3>Contacts List</h3>
-      <button onclick="closeModals()">Close</button>
+      <h3 id="contacts-title" tabindex="-1">Contacts</h3>
+      <button type="button" onclick="closeModals()">Close</button>
     </div>
     <div id="contacts-body"></div>
   </div>
@@ -220,6 +220,7 @@
 <script src="scripts/sandbox-actions.js"></script>
 <script src="scripts/communications.js"></script>
 <script src="scripts/interface.js"></script>
+<script src="scripts/profiles.js"></script>
 <script src="scripts/save-menu.js"></script>
 <script src="scripts/features/building-and-equipment.js"></script>
 <script src="scripts/features/building-visibility.js"></script>

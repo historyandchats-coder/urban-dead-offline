@@ -15,6 +15,13 @@ function recordPlayerDeath() {
   initializePlayerCombatRecord(gameState.player).deaths++;
 }
 
+function isKnownNPC(npc) {
+  const { contacts, knownZombies = {} } = gameState.player;
+  return npc.faction !== "zombie" ||
+    (Object.hasOwn(contacts, npc.id) && Boolean(contacts[npc.id])) ||
+    (knownZombies !== null && Object.hasOwn(knownZombies, npc.id) && Boolean(knownZombies[npc.id]));
+}
+
 function revealZombie(npc) {
   if (npc?.faction !== "zombie") return;
   const player = gameState.player;

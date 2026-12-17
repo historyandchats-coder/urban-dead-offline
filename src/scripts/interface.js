@@ -34,8 +34,8 @@ function renderPlayerStatus(p) {
   document.getElementById("btn-revive-me").style.display = (p.isZombie || p.hp < p.maxHp) ? "inline-block" : "none";
 
   document.getElementById("status-box").innerHTML = p.isZombie
-    ? `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a> and you are <b>dead</b>. You have <b>${p.ap}</b> Action Points remaining.`
-    : `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${p.name}</a>. You have <b>${p.hp}</b> Hit Points and <b>${p.xp}</b> Experience Points. You have <b>${p.ap}</b> Action Points remaining. ${p.infected ? '<span class="hl-warn">[INFECTED]</span>' : ''}`;
+    ? `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${esc(p.name)}</a> and you are <b>dead</b>. You have <b>${p.ap}</b> Action Points remaining.`
+    : `You are <a href="#" onclick="event.preventDefault();openModal('modal-profile')" style="color:#f99;font-weight:bold;">${esc(p.name)}</a>. You have <b>${p.hp}</b> Hit Points and <b>${p.xp}</b> Experience Points. You have <b>${p.ap}</b> Action Points remaining. ${p.infected ? '<span class="hl-warn">[INFECTED]</span>' : ''}`;
 }
 
 function renderCityGrid(p, suburbName) {
@@ -68,7 +68,7 @@ function renderCityGrid(p, suburbName) {
 
         let tagsHtml = "";
         if (dx === 0 && dy === 0 && hereHumans.length > 0) {
-          tagsHtml += "<br>" + hereHumans.slice(0, 3).map((h, i) => `<a class="f${(i % 3) + 1}" onclick="event.stopPropagation(); inspectNPC('${h.id}')">${h.name}</a>`).join(" ");
+          tagsHtml += "<br>" + hereHumans.slice(0, 3).map((h, i) => `<a class="f${(i % 3) + 1}" onclick="event.stopPropagation(); inspectNPC('${h.id}')">${esc(h.name)}</a>`).join(" ");
         } else {
           let bits = [];
           if (b.info.enterable && gameState.settings.showCoords) bits.push(BARRICADE_SHORT[b.mod.barricade]);
@@ -118,14 +118,14 @@ function renderLocation(p, currBlock, suburbName, locHumans, locZeds) {
   if (locHumans.length > 0) {
     const hList = locHumans.map(h => {
       const hpSub = hasSkill("diagnosis") ? ` <span>(${h.hp}<sub>HP</sub>)</span>` : "";
-      return `<a class="name-human" onclick="inspectNPC('${h.id}')">${h.name}${p.inside && !h.inside ? " (outside)" : ""}</a>${hpSub}`;
+      return `<a class="name-human" onclick="inspectNPC('${h.id}')">${esc(h.name)}${p.inside && !h.inside ? " (outside)" : ""}</a>${hpSub}`;
     });
     descHtml += `<br><br>Also here are ${hList.join(", ")}.`;
   }
   if (locZeds.length > 0) {
     const zList = locZeds.map(z => {
       const hpSub = (hasSkill("diagnosis") || p.isZombie) ? ` <span>(${z.hp}<sub>HP</sub>${z.prone ? ', prone' : ''})</span>` : (z.prone ? " (prone)" : "");
-      return `<a class="name-zombie" onclick="inspectNPC('${z.id}')">${z.name}${p.inside && !z.inside ? " (outside)" : ""}</a>${hpSub}`;
+      return `<a class="name-zombie" onclick="inspectNPC('${z.id}')">${esc(z.name)}${p.inside && !z.inside ? " (outside)" : ""}</a>${hpSub}`;
     });
     descHtml += `<br><br>Zombies here: ${zList.join(", ")}.`;
   }
@@ -279,20 +279,61 @@ function clearLog() {
 }
 
 // MODALS
+let modalReturnFocus = null;
+
+function showModal(id) {
+  const modal = document.getElementById(id);
+  if (!modal) return null;
+  closeModals(false);
+  modalReturnFocus = modal.hasAttribute("aria-modal")
+    ? modalReturnFocus ?? document.activeElement : null;
+  modal.style.display = "block";
+  return modal;
+}
+
 function openModal(id) {
-  closeModals();
+  const modal = showModal(id);
+  if (!modal) return;
   if (id === "modal-skills") renderSkillsModal();
   if (id === "modal-profile") inspectPlayerProfile();
   if (id === "modal-map") renderMaltonMapModal();
   if (id === "modal-contacts") renderContactsModal();
   if (id === "modal-saves") renderSavesModal();
   if (id === "modal-settings") renderSettingsModal();
-  document.getElementById(id).style.display = "block";
+  focusModalHeading(modal);
 }
 
-function closeModals() {
-  document.querySelectorAll(".modal-bg").forEach(m => m.style.display = "none");
+function focusModalHeading(modal) {
+  if (!modal.hasAttribute("aria-modal")) return;
+  modal.scrollTop = 0;
+  document.getElementById(modal.getAttribute("aria-labelledby")).focus();
 }
+
+function closeModals(restoreFocus = true) {
+  document.querySelectorAll(".modal-bg").forEach(m => m.style.display = "none");
+  if (restoreFocus) {
+    modalReturnFocus?.focus();
+    modalReturnFocus = null;
+  }
+}
+
+document.addEventListener("keydown", event => {
+  const modal = Array.from(document.querySelectorAll('.modal-bg[aria-modal="true"]'))
+    .find(dialog => dialog.style.display === "block");
+  if (!modal) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeModals();
+  }
+  if (event.key !== "Tab") return;
+  const controls = Array.from(modal.querySelectorAll('a[href], button, input, textarea')).filter(control =>
+    !control.disabled && control.getClientRects().length > 0);
+  const first = controls[0], last = controls.at(-1), active = document.activeElement;
+  if (event.shiftKey ? active === first || !controls.includes(active) : active === last || !modal.contains(active)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+  }
+});
 
 function getSkillCost(skill) {
   const cls = gameState.player.charClass;
@@ -353,76 +394,6 @@ function buySkill(skillId) {
   addLog("Skill unlocked: " + sk.name + " (-" + cost + " XP).", "heal");
   renderSkillsModal();
   renderAll();
-}
-
-function inspectPlayerProfile() {
-  const p = gameState.player;
-  const skillNames = p.skills.map(id => SKILLS_DB.find(s => s.id === id)?.name || id);
-  document.getElementById("prof-title").textContent = "Profile: " + p.name;
-  document.getElementById("prof-body").innerHTML = `
-    <table style="width:100%; border-collapse:collapse; margin-bottom:8px;">
-      <tr><td style="width:130px;"><b>Name:</b></td><td>${p.name}</td></tr>
-      <tr><td><b>Class:</b></td><td>${p.isZombie ? "Zombie" : p.charClass} (Level ${p.level})</td></tr>
-      <tr><td><b>Group:</b></td><td><input type="text" id="edit-grp" value="${p.group}" style="width:240px;"></td></tr>
-      <tr><td><b>Total XP:</b></td><td>${p.totalXp} XP (${p.xp} available)</td></tr>
-      <tr><td><b>Skills (${skillNames.length}):</b></td><td>${skillNames.join(", ") || "None"}</td></tr>
-    </table>
-    <div><b>Description:</b></div>
-    <textarea id="edit-bio" rows="3" style="width:100%; margin:4px 0;">${p.bio}</textarea>
-    <button onclick="saveProfileEdits()">Save Profile</button>
-  `;
-}
-
-function saveProfileEdits() {
-  gameState.player.group = document.getElementById("edit-grp").value;
-  gameState.player.bio = document.getElementById("edit-bio").value;
-  addLog("Profile updated.", "sys");
-  closeModals();
-  renderAll();
-}
-
-function inspectNPC(npcId) {
-  const npc = gameState.npcs.find(n => n.id === npcId);
-  if (!npc) return;
-  const isContact = !!gameState.player.contacts[npc.id];
-  document.getElementById("prof-title").textContent = "Profile: " + npc.name;
-  document.getElementById("prof-body").innerHTML = `
-    <table style="width:100%; border-collapse:collapse; margin-bottom:8px;">
-      <tr><td style="width:130px;"><b>Name:</b></td><td>${npc.name}</td></tr>
-      <tr><td><b>Class:</b></td><td>${npc.role} (Level ${npc.level})</td></tr>
-      <tr><td><b>Status:</b></td><td>${npc.faction === "zombie" ? "Undead" : "Living"} — ${npc.hp}/${npc.maxHp} HP</td></tr>
-      <tr><td><b>Weapon:</b></td><td>${npc.weapon}</td></tr>
-      <tr><td><b>Location:</b></td><td>${getSuburbName(npc.x, npc.y)} [${npc.x}, ${npc.y}] (${npc.inside ? "Indoors" : "Street"})</td></tr>
-    </table>
-    <p class="gt"><i>"${npc.bio}"</i></p>
-    <button onclick="toggleContact('${npc.id}')">${isContact ? "Remove Contact" : "Add to Contacts"}</button>
-  `;
-  document.getElementById("modal-profile").style.display = "block";
-}
-
-function toggleContact(npcId) {
-  const npc = gameState.npcs.find(n => n.id === npcId);
-  if (!npc) return;
-  if (gameState.player.contacts[npcId]) delete gameState.player.contacts[npcId];
-  else gameState.player.contacts[npcId] = { name: npc.name, role: npc.role };
-  inspectNPC(npcId);
-}
-
-function renderContactsModal() {
-  const cIds = Object.keys(gameState.player.contacts);
-  const el = document.getElementById("contacts-body");
-  if (cIds.length === 0) {
-    el.innerHTML = "<p>No contacts saved yet. Click any survivor or zombie name to open their profile and add them.</p>";
-    return;
-  }
-  el.innerHTML = cIds.map(id => {
-    const npc = gameState.npcs.find(n => n.id === id);
-    if (!npc) return "";
-    return `<div class="slot-box">
-      <div><b>${npc.name}</b> (${npc.role}) — ${npc.faction === "zombie" ? "Undead" : "Alive"} in ${getSuburbName(npc.x, npc.y)} [${npc.x}, ${npc.y}]</div>
-      <button onclick="inspectNPC('${npc.id}')">Inspect</button>
-    </div>`;
-  }).join("");
 }
 
 function renderMaltonMapModal() {

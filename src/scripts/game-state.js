@@ -34,7 +34,50 @@ const AI_ROLES = [
   { role: "Scavenger", behavior: "fighter", bio: "Looting Bale Mall and local hardware stores.", weapon: "Crowbar" }
 ];
 
-function createInitialNPCs(centerX, centerY) {
+const HANDLE_PREFIXES = [
+  'Ash','Bale','Cinder','Crow','Dusk','Edge','Flint','Grim','Hollow','Iron',
+  'Jagged','Kestrel','Lich','Malton','Nether','Onyx','Pale','Quarry','Rust','Sable',
+  'Thorn','Umbra','Vesper','Warden','Yagoton','Zero','Cipher','Vortex','Reaper','Drifter',
+  'Specter','Nomad','Pilgrim','Strider','Outcast','Scav','Medic','Sarge','Doc','Tech'
+];
+const HANDLE_SUFFIXES = [
+  'Runner','Walker','Hunter','Watch','Blade','Medic','Tech','Guard','Ghost','Hound',
+  '77','99','404','X','Prime','Zero','One','MK2','V2','Actual','Ops','Wolf','Fox','Hawk',
+  'Crow','Bane','Grim','Cold','Dead','Alive','Pulse','Spark','Bolt','Steel','Cross','Vane'
+];
+
+function generateUniqueHandle(usedSet) {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const a = HANDLE_PREFIXES[Math.floor(Math.random() * HANDLE_PREFIXES.length)];
+    const b = HANDLE_SUFFIXES[Math.floor(Math.random() * HANDLE_SUFFIXES.length)];
+    const num = attempt > 60 ? String(Math.floor(10 + Math.random() * 890)) : '';
+    const sep = (attempt % 3 === 0) ? '_' : '';
+    const candidate = a + sep + b + num;
+    if (!usedSet.has(candidate.toLowerCase())) {
+      usedSet.add(candidate.toLowerCase());
+      return candidate;
+    }
+  }
+  const fallback = 'Survivor_' + Math.random().toString(36).slice(2, 8);
+  usedSet.add(fallback.toLowerCase());
+  return fallback;
+}
+
+function assignInitialNpcHandles(npcs, playerName) {
+  const used = new Set([playerName.toLowerCase()]);
+  for (const n of npcs) {
+    const raw = String(n.name || '').trim();
+    const looksGeneric = /^(Marcus|Elena|Sgt\. Miller|Dr\. Vance|Sarah|Darius|Kira|Hector|Nadia|Cole|Tessa|Gideon|Maya|Bram|Vesper|Orlok|Caleb|Rowan|Juno|Soren)\s+(Vance|Kerr|Mercer|Holloway|Frost|Graves|Steele|Reyes|Bishop|Cross|Sterling|Vane|Thorne|Murnau|Harker|Black)(\s+\d+)?$/i.test(raw)
+      || /^(Shambling Corpse|Rotter)\s*#\d+/i.test(raw);
+    if (!raw || looksGeneric || used.has(raw.toLowerCase())) {
+      n.name = generateUniqueHandle(used);
+    } else {
+      used.add(raw.toLowerCase());
+    }
+  }
+}
+
+function createInitialNPCs(centerX, centerY, playerName) {
   const npcs = [];
   let idCounter = 1;
 
@@ -99,6 +142,7 @@ function createInitialNPCs(centerX, centerY) {
     });
   }
 
+  assignInitialNpcHandles(npcs, playerName);
   return npcs;
 }
 
@@ -223,7 +267,7 @@ function createFreshGameState(slotLabel, charName, charClass, startSuburbIdx) {
       contacts: {}
     },
     blockMods: blockMods,
-    npcs: createInitialNPCs(sx, sy),
+    npcs: createInitialNPCs(sx, sy, charName || "Survivor"),
     logs: [
       { tick: 1, type: "sys", text: "You begin in " + getSuburbName(sx, sy) + " at " + startTile.name + " [" + sx + ", " + sy + "]." }
     ]

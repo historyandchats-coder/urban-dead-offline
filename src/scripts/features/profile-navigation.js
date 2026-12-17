@@ -1,32 +1,6 @@
-/* Reliability fixes: profile/stats navigation, indoor visibility, and voluntary rising. */
+/* Reliability fixes: stats navigation, indoor visibility, and voluntary rising. */
 (function(){
   const escFix = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const eligibleJump = b => !!b && (b.cls==='hotel0' || b.cls==='building1' || b.cls==='towers0' || (b.cls==='building0' && /\bBuilding\b/i.test(b.name||'')));
-
-  // Make modal opening a single, explicit global entry point. Show the modal
-  // before rendering its contents so a profile-rendering issue cannot make
-  // the click appear to do nothing.
-  window.openModal = function(id){
-    const modal=document.getElementById(id);
-    if(!modal)return;
-    closeModals();
-    modal.style.display='block';
-    try{
-      if(id==='modal-skills')renderSkillsModal();
-      else if(id==='modal-profile')inspectPlayerProfile();
-      else if(id==='modal-map')renderMaltonMapModal();
-      else if(id==='modal-contacts')renderContactsModal();
-      else if(id==='modal-saves')renderSavesModal();
-      else if(id==='modal-settings')renderSettingsModal();
-    }catch(err){
-      console.error('Modal content error:',err);
-      if(id==='modal-profile'){
-        const body=document.getElementById('prof-body');
-        if(body)body.innerHTML='<p>Profile details could not be rendered. Your character data is still saved.</p>';
-      }
-    }
-  };
-
   // Recreate a known-good Stats entry and modal even if an earlier enhancement
   // failed while attaching its click handler.
   let statsModal=document.getElementById('modal-city-stats');
@@ -63,7 +37,6 @@
   document.addEventListener('click',function(ev){
     const a=ev.target&&ev.target.closest?ev.target.closest('a'):null;
     if(a&&(a.id==='btn-city-stats'||a.textContent.trim()==='Stats')){ev.preventDefault();ev.stopImmediatePropagation();window.openCityStats();return;}
-    if(a&&(a.textContent.trim()==='Profile'||a.closest('#status-box'))){ev.preventDefault();ev.stopImmediatePropagation();window.openModal('modal-profile');return;}
     if(ev.target&&ev.target.id==='close-city-stats'){closeModals();}
   },true);
 
@@ -99,31 +72,5 @@
   const moveBeforeJump=movePlayer;
   movePlayer=function(x,y){if(gameState.player.jumpPending){addLog('You must rise as a zombie before moving.','sys');renderAll();return;}return moveBeforeJump(x,y);};
 
-  // NPC survivor profiles can also be made to jump and then explicitly rise.
-  const inspectNpcBeforeJump=inspectNPC;
-  inspectNPC=function(id){
-    inspectNpcBeforeJump(id);
-    const n=gameState.npcs.find(x=>x.id===id);if(!n)return;
-    const body=document.getElementById('prof-body');if(!body)return;
-    if(n.jumpPending&&n.prone&&n.faction==='human'){
-      body.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="riseNPCAsZombie(\''+escFix(id)+'\')">Rise as a Zombie</button></div>');
-    }else if(n.faction==='human'&&!n.prone&&n.inside&&eligibleJump(getBlockState(n.x,n.y))){
-      body.insertAdjacentHTML('beforeend','<div class="action-row"><button onclick="jumpNPCFromBuilding(\''+escFix(id)+'\')">Jump from Building</button></div>');
-    }
-    document.getElementById('modal-profile').style.display='block';
-  };
-  window.jumpNPCFromBuilding=function(id){
-    const n=gameState.npcs.find(x=>x.id===id);if(!n||n.faction!=='human'||n.prone||!n.inside||!eligibleJump(getBlockState(n.x,n.y)))return;
-    n.hp=0;n.prone=true;n.jumpPending=true;n.infected=false;
-    addLog(n.name+' jumps from the building and lies prone.','combat');inspectNPC(id);
-  };
-  window.riseNPCAsZombie=function(id){
-    const n=gameState.npcs.find(x=>x.id===id);if(!n||!n.jumpPending||!n.prone||n.faction!=='human')return;
-    n.faction='zombie';n.role='Undead';n.behavior='zombie';n.weapon='Claws & Teeth';n.prone=false;n.jumpPending=false;n.hp=n.maxHp||50;n.maxHp=n.maxHp||50;
-    addLog(n.name+' rises as a zombie.','combat');inspectNPC(id);renderAll();
-  };
-
-  // Existing player and NPC records remain backward-compatible; no migration
-  // is required until a character uses the new jump action.
   renderAll();
 })();

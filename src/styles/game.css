@@ -336,6 +336,74 @@
     color: #efe;
   }
 
+  /* Profiles and contacts */
+  .character-card {
+    max-width: 640px;
+    overflow-wrap: anywhere;
+  }
+  .profile-section {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #454;
+  }
+  .profile-section h4, .profile-section h5 {
+    color: #efe;
+    margin: 0 0 6px;
+  }
+  .profile-details {
+    display: grid;
+    grid-template-columns: minmax(7em, max-content) minmax(0, 1fr);
+    gap: 4px 12px;
+    margin: 8px 0;
+  }
+  .profile-details dt {
+    font-weight: bold;
+    color: #efe;
+  }
+  .profile-details dd { margin: 0; }
+  .profile-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+    gap: 8px 14px;
+  }
+  .profile-form label {
+    display: block;
+    margin-bottom: 8px;
+  }
+  .profile-form input, .profile-form textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 3px;
+  }
+  .profile-form textarea { resize: vertical; }
+  .profile-message { margin: 6px 0 0; color: #ff9; }
+  .profile-message:empty { margin: 0; }
+  .profile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .contacts-list {
+    display: grid;
+    gap: 6px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  .contact-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 12px;
+    background: #676;
+    border: 1px solid #454;
+    padding: 8px;
+  }
+  .contact-row strong { color: #efe; }
+  .contact-row p { margin: 3px 0 0; }
+
   /* Skills Grid */
   .skills-cols {
     display: grid;

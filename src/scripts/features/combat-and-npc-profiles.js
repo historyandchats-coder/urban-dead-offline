@@ -53,14 +53,7 @@
   // Keep the selected target across rerenders and continue attacking that target
   // until it is prone, dead, changes faction, or leaves the current location.
   const targetRender=renderAll;
-  function ensureUniqueNpcNames(){
-    const seen=new Set();
-    (gameState.npcs||[]).forEach(n=>{
-      const base=String(n.name||'Survivor').trim()||'Survivor';let name=base,k=2;while(seen.has(name.toLowerCase()))name=base+' '+(k++);n.name=name;seen.add(name.toLowerCase());
-    });
-  }
   renderAll=function(){
-    ensureUniqueNpcNames();
     const sel=document.getElementById('sel-target');
     const previous=(sel&&sel.value)||p().attackTargetId;
     targetRender();
@@ -88,28 +81,6 @@
       advanceWorldTurn(1, "action");
     };
   }
-
-  // Make every AI character name unique in existing saves; retain stable names thereafter.
-  const usedNames=new Map();
-  (gameState.npcs||[]).forEach(n=>{
-    const base=String(n.name||'Survivor').trim()||'Survivor';
-    const count=(usedNames.get(base.toLowerCase())||0)+1;usedNames.set(base.toLowerCase(),count);
-    if(count>1)n.name=base+' '+count;
-  });
-
-  // NPC profile editor: every NPC can be renamed locally and the change is saved.
-  const oldInspectNPC=inspectNPC;
-  inspectNPC=function(id){
-    oldInspectNPC(id);
-    const n=gameState.npcs.find(q=>q.id===id),body=document.getElementById('prof-body');if(!n||!body)return;
-    body.insertAdjacentHTML('beforeend','<p><b>Character name</b><br><input id="npc-rename-value" maxlength="48" value="'+esc2(n.name)+'" style="width:100%"><button onclick="saveNPCName(\''+esc2(id)+'\')">Save Name</button></p>');
-  };
-  window.saveNPCName=function(id){
-    const n=gameState.npcs.find(q=>q.id===id),input=document.getElementById('npc-rename-value');if(!n||!input)return;
-    let name=input.value.trim();if(!name){addLog('A character name cannot be blank.','sys');return;}
-    const base=name;let suffix=2;while(gameState.npcs.some(q=>q.id!==id&&String(q.name).toLowerCase()===name.toLowerCase()))name=base+' '+(suffix++);
-    n.name=name;saveMasterStore();addLog('Character name updated.','sys');inspectNPC(id);renderAll();
-  };
 
   // All new NPCs begin at the configured starting level (default 1); they gain
   // one level for every 20 world turns. Settings can change the start level.

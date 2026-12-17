@@ -1,6 +1,6 @@
 /* =====================================================================
    OFFLINE ENHANCEMENT LAYER — local map visibility,
-   movement/barricade rules, equipment, and character editing.
+   movement/barricade rules, and equipment.
    ===================================================================== */
 (function(){
   const oldRenderAll = renderAll;
@@ -52,13 +52,6 @@
       td.innerHTML=html;
     }
   };
-
-  // Self profile editor: unlimited name and description edits, independent per slot.
-  inspectPlayerProfile=function(){const p=gameState.player,skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
-    document.getElementById('prof-title').textContent='Profile: '+p.name;
-    document.getElementById('prof-body').innerHTML='<table style="width:100%;border-collapse:collapse;margin-bottom:8px"><tr><td><b>Class:</b></td><td>'+(p.isZombie?'Zombie':esc(p.charClass))+' (Level '+p.level+')</td></tr><tr><td><b>Group:</b></td><td><input id="edit-grp" value="'+esc(p.group)+'" style="width:240px"></td></tr><tr><td><b>Total XP:</b></td><td>'+p.totalXp+' XP ('+p.xp+' available)</td></tr><tr><td><b>Skills:</b></td><td>'+esc(skills.join(', ')||'None')+'</td></tr></table><p><b>Character name</b><br><input id="edit-char-name" maxlength="40" value="'+esc(p.name)+'" style="width:100%"></p><p><b>Human appearance</b><br><textarea id="edit-char-bio" maxlength="500" rows="3" style="width:100%">'+esc(p.bio||'')+'</textarea></p><p><b>Zombie appearance</b><br><textarea id="edit-zombie-bio" maxlength="500" rows="3" style="width:100%">'+esc(p.zombieBio||'')+'</textarea></p><button onclick="saveCharacterDescription()">Save Profile</button>';
-  };
-  saveCharacterDescription=function(){const p=gameState.player;p.name=document.getElementById('edit-char-name').value.trim()||'Survivor';p.group=document.getElementById('edit-grp').value;p.bio=document.getElementById('edit-char-bio').value;p.zombieBio=document.getElementById('edit-zombie-bio').value;gameState.slotLabel=p.name;saveMasterStore();addLog('Character profile updated.','sys');inspectPlayerProfile();renderAll();};
 
   // Equipment installation and zombie sabotage.
   const baseUseItem=useItem;

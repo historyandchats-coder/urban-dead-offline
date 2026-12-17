@@ -1,13 +1,4 @@
 (function(){
-  // Keep both profile entry points reliably clickable, including browsers that
-  // do not activate anchors without a real href.
-  document.addEventListener('click',function(ev){
-    const a=ev.target&&ev.target.closest?ev.target.closest('a'):null;
-    if(!a)return;
-    if(a.textContent.trim()==='Profile' || a.closest('#status-box')){
-      ev.preventDefault();ev.stopPropagation();openModal('modal-profile');
-    }
-  },true);
   // A portable pair of binoculars lets an indoor character inspect the street
   // in the same block. Without active binoculars the existing indoor/outdoor
   // visibility separation remains in force.
