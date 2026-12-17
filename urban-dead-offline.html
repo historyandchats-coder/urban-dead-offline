@@ -485,7 +485,7 @@
           <a class="y" onclick="openModal('modal-map')">Malton Map</a>
         </p>
         <p style="margin:6px 0;">
-          <a class="y" onclick="openModal('modal-saves')">Save Slots [<span id="nav-slot">Slot 1</span>]</a>
+          <a class="y" onclick="openModal('modal-saves')">Save Slots [<span id="nav-slot">Slot 1</span>]<span id="save-recovery-notice" hidden> · Recovery available</span></a>
           <a class="y" onclick="openModal('modal-settings')">Settings</a>
           <a class="y" onclick="instantRefillAP()">Refill AP (50)</a>
           <a class="y" id="btn-revive-me" onclick="instantRevive()" style="display:none;">Revive Me</a>
@@ -604,6 +604,7 @@
       Create unlimited independent character slots. Switch, delete, or back up each character as a portable JSON file. Imports create a new slot by default.
     </p>
     <div id="slots-list"></div>
+    <div id="save-recovery-list" hidden></div>
     <hr style="border-color:#454;">
     <h4 style="margin:6px 0; color:#efe;">Create New Character (Creates a Separate Slot)</h4>
     <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
@@ -856,29 +857,6 @@ function getAuthenticTile(x, y) {
   return { name, cls };
 }
 
-// MULTI-SLOT SAVE ARCHITECTURE
-const MASTER_STORAGE_KEY = "UD_OFFLINE_10K_CLASSIC_V1_" + (location.pathname || "offline").replace(/[^a-z0-9]/gi, "_");
-
-function loadMasterStore() {
-  try {
-    const raw = localStorage.getItem(MASTER_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (e) {}
-  return { activeSlotId: "slot_1", slots: {} };
-}
-
-// Rendering an imported character can call saveMasterStore through several renderers.
-let previewingSaveImport = false;
-let processingWorldTurns = false;
-
-function saveMasterStore() {
-  if (previewingSaveImport || processingWorldTurns) return;
-  try {
-    masterStore.slots[masterStore.activeSlotId] = gameState;
-    localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(masterStore));
-  } catch (e) {}
-}
-
 // AI SURVIVORS & ZOMBIES (Including classic Yagoton Clinic regulars)
 const AI_FIRST_NAMES = ["Marcus","Elena","Sgt. Miller","Dr. Vance","Sarah","Darius","Kira","Hector","Nadia","Cole","Tessa","Gideon","Maya","Bram","Vesper","Orlok","Caleb","Rowan","Juno","Soren"];
 const AI_LAST_NAMES = ["Vance","Kerr","Mercer","Holloway","Frost","Graves","Steele","Reyes","Bishop","Cross","Sterling","Vane","Thorne","Murnau","Harker","Black"];
@@ -1088,14 +1066,6 @@ function createFreshGameState(slotLabel, charName, charClass, startSuburbIdx) {
   return state;
 }
 
-let masterStore = loadMasterStore();
-if (!masterStore.slots[masterStore.activeSlotId]) {
-  masterStore.slots[masterStore.activeSlotId] = createFreshGameState("Survivor 001", "Survivor 001", "Lab Tech", Math.floor(Math.random() * 100));
-  saveMasterStore();
-}
-let gameState = masterStore.slots[masterStore.activeSlotId];
-initializePlayerCombatRecord(gameState.player);
-
 function getBlockState(x, y) {
   const tile = getAuthenticTile(x, y);
   const info = CLASS_META[tile.cls] || CLASS_META.street0;
@@ -1173,6 +1143,186 @@ function gainXP(amount) {
   // Level is determined by the number of purchased skills, not accumulated XP.
   gameState.player.level = Array.isArray(gameState.player.skills) ? gameState.player.skills.length : 0;
 }
+</script>
+<script data-source="scripts/saves.js">
+const MASTER_STORAGE_KEY = "UD_OFFLINE_10K_CLASSIC_V1_" + (location.pathname || "offline").replace(/[^a-z0-9]/gi, "_");
+const isSaveRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const isSaveCoordinate = value => Number.isInteger(value) && value >= 0 && value < 100;
+const hasSavePosition = value => isSaveRecord(value) && isSaveCoordinate(value.x) && isSaveCoordinate(value.y);
+const isSaveTick = value => Number.isSafeInteger(value) && value >= 0;
+const isSaveItem = item => isSaveRecord(item) && typeof item.name === "string";
+const isSaveSkill = skill => typeof skill === "string";
+const isSaveRadioMessage = message => isSaveRecord(message) && Number.isFinite(message.freq) &&
+  typeof (message.message ?? message.text) === "string";
+const isSaveList = (list, isEntry) => Array.isArray(list) && list.every(isEntry);
+
+let processingWorldTurns = false;
+let previewingSaveChange = false;
+
+function hasCharacterSaveShape(state) {
+  if (!isSaveRecord(state) || !hasSavePosition(state.player)) return false;
+  const player = state.player;
+  return isSaveTick(state.worldTick) &&
+    isSaveList(player.inventory, isSaveItem) && isSaveList(player.skills, isSaveSkill) &&
+    isSaveList(state.npcs, hasSavePosition) &&
+    isSaveRecord(state.blockMods) && Object.values(state.blockMods).every(isSaveRecord) &&
+    (state.settings == null || isSaveRecord(state.settings)) &&
+    (state.logs == null || isSaveList(state.logs, isSaveRecord)) &&
+    (state.radioMessages == null || isSaveList(state.radioMessages, isSaveRadioMessage)) &&
+    (player.radioFreq == null || Number.isFinite(player.radioFreq));
+}
+
+function normalizeCharacterSave(state, autoTickDefault = false) {
+  const player = state.player;
+  if (typeof player.name !== "string" || !player.name.trim()) player.name = "Survivor";
+  state.slotLabel ??= player.name;
+  state.logs ??= [];
+  player.radioFreq ??= 27.45;
+  if (!isSaveRecord(player.contacts)) player.contacts = {};
+  if (player.safehouse != null && !hasSavePosition(player.safehouse)) player.safehouse = null;
+  if (player.scentContacts != null && !isSaveList(player.scentContacts, isSaveRecord)) player.scentContacts = [];
+  if (!Array.isArray(player.autoDiscardItems)) player.autoDiscardItems = [];
+  for (const [key, fallback] of Object.entries({ maxHp: 50, hp: 50, maxAp: 50, ap: 50, xp: 0, totalXp: 0, level: 1 })) {
+    if (!Number.isFinite(player[key])) player[key] = fallback;
+  }
+  initializePlayerCombatRecord(player);
+
+  const settings = state.settings ??= {};
+  settings.autoTick ??= autoTickDefault;
+  settings.autoTickDefaultApplied ??= true;
+  settings.autoTickInterval ??= 12000;
+  settings.stopPickupAtFull ??= false;
+  settings.showCombatRecord ??= true;
+  settings.showLocationDetails ??= false;
+  if (!isSaveRecord(settings.logFilters)) settings.logFilters = {};
+  return state;
+}
+
+function repairCharacterSave(state) {
+  const entries = (list, isEntry) => Array.isArray(list) ? list.filter(isEntry) : [];
+  const player = state.player;
+  state.worldTick = isSaveTick(state.worldTick) ? state.worldTick : 1;
+  state.settings = isSaveRecord(state.settings) ? state.settings : {};
+  state.blockMods = isSaveRecord(state.blockMods)
+    ? Object.fromEntries(Object.entries(state.blockMods).filter(([, block]) => isSaveRecord(block))) : {};
+  state.npcs = entries(state.npcs, hasSavePosition);
+  state.logs = entries(state.logs, isSaveRecord);
+  if (state.radioMessages != null) {
+    state.radioMessages = isSaveRadioMessage(state.radioMessages)
+      ? [state.radioMessages] : entries(state.radioMessages, isSaveRadioMessage);
+  }
+  player.inventory = entries(player.inventory, isSaveItem);
+  player.skills = entries(player.skills, isSaveSkill);
+  if (!Number.isFinite(player.radioFreq)) player.radioFreq = 27.45;
+}
+
+function restoreSaveStore(raw) {
+  let stored;
+  try {
+    stored = JSON.parse(raw);
+  } catch {
+    // Keep invalid storage downloadable alongside the replacement store.
+  }
+
+  const recovery = isSaveList(stored?.recovery, entry => isSaveRecord(entry) && typeof entry.raw === "string")
+    ? stored.recovery : [];
+  const slots = [];
+  if (isSaveRecord(stored?.slots)) {
+    for (const [id, state] of Object.entries(stored.slots)) {
+      if (state === null) continue; // Empty fixed slots in early builds.
+      if (!hasCharacterSaveShape(state)) {
+        const repairable = isSaveRecord(state) && hasSavePosition(state.player);
+        const name = typeof state?.player?.name === "string" ? state.player.name.trim() : "";
+        recovery.push({ id, name, repaired: repairable, raw: JSON.stringify(state) });
+        if (!repairable) continue;
+        repairCharacterSave(state);
+      }
+      slots.push([id, normalizeCharacterSave(state, true)]);
+    }
+  } else if (raw !== null) {
+    recovery.push({ id: "all-slots", repaired: false, raw });
+  }
+
+  if (!slots.length) {
+    const name = "Survivor 001";
+    const state = createFreshGameState(name, name, "Lab Tech", Math.floor(Math.random() * MALTON_SUBURBS.length));
+    slots.push(["slot_1", normalizeCharacterSave(state)]);
+  }
+  const activeSlotId = slots.some(([id]) => id === stored?.activeSlotId) ? stored.activeSlotId : slots[0][0];
+  return { ...(isSaveRecord(stored) ? stored : {}), activeSlotId, slots: Object.fromEntries(slots), recovery };
+}
+
+function loadMasterStore() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(MASTER_STORAGE_KEY);
+  } catch {
+    // A fresh character can still be played when browser storage is unavailable.
+  }
+  return restoreSaveStore(raw);
+}
+
+function writeMasterStore(store) {
+  localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(store));
+}
+
+function saveMasterStore() {
+  if (previewingSaveChange || processingWorldTurns) return;
+  masterStore.slots[masterStore.activeSlotId] = gameState;
+  try {
+    writeMasterStore(masterStore);
+  } catch {
+    // Keep the live character available for download if autosave fails.
+  }
+}
+
+function snapshotSaveStore() {
+  return { ...masterStore, slots: { ...masterStore.slots, [masterStore.activeSlotId]: gameState } };
+}
+
+function addSaveSlot(store, state) {
+  const prefix = "char_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
+  let id = prefix;
+  for (let suffix = 2; Object.hasOwn(store.slots, id); suffix++) id = prefix + "_" + suffix;
+  store.slots[id] = state;
+  store.activeSlotId = id;
+}
+
+function readCharacterBackup(raw) {
+  const backup = JSON.parse(raw);
+  const state = backup?.gameState ?? backup;
+  if (!hasCharacterSaveShape(state)) throw new Error("Invalid character backup");
+  if (typeof state.player.name !== "string" || !state.player.name.trim()) state.player.name = "Imported Character";
+  state.slotLabel = state.player.name;
+  return normalizeCharacterSave(state);
+}
+
+function applySaveStore(nextStore) {
+  const previousState = gameState;
+  let failure = "render";
+  previewingSaveChange = true;
+  try {
+    // The candidate must render, and storage must succeed, before either slot is replaced.
+    gameState = nextStore.slots[nextStore.activeSlotId];
+    if (gameState !== previousState) renderAll();
+    failure = "storage";
+    writeMasterStore(nextStore);
+    masterStore = nextStore;
+  } catch {
+    const changed = gameState !== previousState;
+    gameState = previousState;
+    if (changed) renderAll();
+    return failure;
+  } finally {
+    previewingSaveChange = false;
+  }
+  if (gameState !== previousState) restartUrbanAutoTimer();
+  return null;
+}
+
+let masterStore = loadMasterStore();
+let gameState = masterStore.slots[masterStore.activeSlotId];
+document.getElementById("save-recovery-notice").hidden = masterStore.recovery.length === 0;
 </script>
 <script data-source="scripts/combat.js">
 function killPlayer(reason) {
@@ -2781,79 +2931,6 @@ function fastTravelTo(tx, ty) {
   renderAll();
 }
 
-// MULTI-SLOT SAVE MANAGER
-function renderSavesModal() {
-  const container = document.getElementById("slots-list");
-  const slotIds = ["slot_1", "slot_2", "slot_3", "slot_4", "slot_5"];
-  container.innerHTML = slotIds.map((sid, i) => {
-    const slotData = masterStore.slots[sid];
-    const isActive = masterStore.activeSlotId === sid;
-    const label = slotData ? `${slotData.player.name} (${slotData.player.isZombie ? "Zombie" : slotData.player.charClass}, Lvl ${slotData.player.level} — ${getSuburbName(slotData.player.x, slotData.player.y)})` : "Empty Slot";
-    return `
-      <div class="slot-box ${isActive ? "cur-slot" : ""}">
-        <div><b>Slot ${i + 1}:</b> ${label} ${isActive ? '<span class="hl-good">[ACTIVE]</span>' : ""}</div>
-        <div><button onclick="switchSaveSlot('${sid}', ${i + 1})">${isActive ? "Reload" : "Load / Switch"}</button></div>
-      </div>
-    `;
-  }).join("");
-
-  const subSelect = document.getElementById("nc-suburb");
-  if (subSelect.options.length === 0) {
-    MALTON_SUBURBS.forEach((s, idx) => {
-      const opt = document.createElement("option");
-      opt.value = idx;
-      opt.textContent = s;
-      if (idx === 14) opt.selected = true;
-      subSelect.appendChild(opt);
-    });
-  }
-}
-
-function switchSaveSlot(slotId, slotNum) {
-  saveMasterStore();
-  masterStore.activeSlotId = slotId;
-  if (!masterStore.slots[slotId]) {
-    masterStore.slots[slotId] = createFreshGameState("Slot " + slotNum, "survivor_" + slotNum, "Private", 14);
-  }
-  gameState = masterStore.slots[slotId];
-  saveMasterStore();
-  renderSavesModal();
-  renderAll();
-}
-
-function createNewCharInSlot() {
-  const name = document.getElementById("nc-name").value.trim() || "DonnieBaker'";
-  const cls = document.getElementById("nc-class").value;
-  const subIdx = parseInt(document.getElementById("nc-suburb").value, 10);
-  const slotNum = masterStore.activeSlotId.split("_")[1] || "1";
-  gameState = createFreshGameState("Slot " + slotNum + " (" + name + ")", name, cls, isNaN(subIdx) ? 14 : subIdx);
-  masterStore.slots[masterStore.activeSlotId] = gameState;
-  saveMasterStore();
-  closeModals();
-  renderAll();
-}
-
-function exportSaveJSON() {
-  const jsonStr = JSON.stringify(gameState);
-  document.getElementById("save-text").value = jsonStr;
-  const blob = new Blob([jsonStr], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "urbandead_" + gameState.player.name.replace(/[^a-z0-9]/gi, "_") + ".json";
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function copySaveString() {
-  const jsonStr = JSON.stringify(gameState);
-  const ta = document.getElementById("save-text");
-  ta.value = jsonStr;
-  ta.select();
-  navigator.clipboard?.writeText(jsonStr);
-  addLog("Save string copied to clipboard.", "sys");
-}
-
 function renderSettingsModal() {
   document.getElementById("set-autotick").checked = !!gameState.settings.autoTick;
   document.getElementById("set-infap").checked = !!gameState.settings.infiniteAP;
@@ -2887,25 +2964,172 @@ function runAutomaticTurn() {
 
 renderAll();
 </script>
-<script data-source="scripts/features/save-slots.js">
+<script data-source="scripts/save-menu.js">
+function downloadSaveText(raw, filename) {
+  const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function saveFilenamePart(name) {
+  return name.replace(/[^a-z0-9_-]/gi, "_");
+}
+
+function saveMenuButton(label, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.addEventListener("click", action);
+  return button;
+}
+
+function renderSavesModal() {
+  const container = document.getElementById("slots-list");
+  container.replaceChildren();
+  Object.entries(masterStore.slots).forEach(([id, state], index) => {
+    const active = id === masterStore.activeSlotId;
+    const player = state.player;
+    const place = `${getSuburbName(player.x, player.y)} [${player.x},${player.y}]`;
+    const row = document.createElement("div");
+    row.className = active ? "slot-box cur-slot" : "slot-box";
+    row.dataset.slotId = id;
+    row.innerHTML = `<div><b>${index + 1}. ${esc(player.name)}</b> — ${player.isZombie ? "Zombie" : esc(player.charClass)}, Level ${player.level} — ${esc(place)} ${active ? '<span class="hl-good">[ACTIVE]</span>' : ""}</div>`;
+    const actions = document.createElement("div");
+    actions.append(saveMenuButton(active ? "Reload" : "Load", () => switchSaveSlot(id)), " ",
+      saveMenuButton("Backup JSON", () => backupSlot(id)), " ",
+      saveMenuButton("Delete", () => deleteSaveSlot(id)));
+    row.append(actions);
+    container.append(row);
+  });
+
+  const recoveryList = document.getElementById("save-recovery-list");
+  recoveryList.hidden = masterStore.recovery.length === 0;
+  recoveryList.replaceChildren();
+  for (const { id, name, repaired, raw } of masterStore.recovery) {
+    const row = document.createElement("div");
+    row.className = "slot-box";
+    row.append(`${name || id} — ${repaired ? "Repaired and available to play" : "Could not be loaded"}. `,
+      saveMenuButton("Download Original", () => downloadSaveText(raw, `malton_recovery_${saveFilenamePart(String(id))}.json`)));
+    recoveryList.append(row);
+  }
+
+  const suburb = document.getElementById("nc-suburb");
+  if (suburb.options.length === 1) MALTON_SUBURBS.forEach((name, index) => suburb.add(new Option(name, index)));
+}
+
+function changeSaveSlots(nextStore, description) {
+  const failure = applySaveStore(nextStore);
+  if (!failure) return true;
+  const detail = failure === "storage" ? " Check that browser storage is available and try again." : "";
+  alert(`Could not ${description}.${detail}`);
+  return false;
+}
+
+function switchSaveSlot(id) {
+  if (!Object.hasOwn(masterStore.slots, id)) return;
+  const nextStore = snapshotSaveStore();
+  nextStore.activeSlotId = id;
+  if (changeSaveSlots(nextStore, "load that character")) renderSavesModal();
+}
+
+function createNewCharInSlot() {
+  const nameInput = document.getElementById("nc-name");
+  const name = nameInput.value.trim() || `Survivor ${String(Object.keys(masterStore.slots).length + 1).padStart(3, "0")}`;
+  const charClass = document.getElementById("nc-class").value;
+  const selection = document.getElementById("nc-suburb").value;
+  const suburb = selection === "random" ? Math.floor(Math.random() * MALTON_SUBURBS.length) : Number(selection);
+  const state = normalizeCharacterSave(createFreshGameState(name, name, charClass, suburb));
+  state.player.bio = "";
+  state.player.zombieBio = "";
+  const nextStore = snapshotSaveStore();
+  addSaveSlot(nextStore, state);
+  if (!changeSaveSlots(nextStore, "save the new character")) return;
+  nameInput.value = "";
+  closeModals();
+}
+
+function deleteSaveSlot(id) {
+  if (!Object.hasOwn(masterStore.slots, id)) return;
+  if (Object.keys(masterStore.slots).length <= 1) {
+    alert("Keep at least one character slot.");
+    return;
+  }
+  const name = masterStore.slots[id].player.name;
+  if (!confirm(`Delete ${name} and its saved progress? This cannot be undone unless you backed it up.`)) return;
+  const nextStore = snapshotSaveStore();
+  delete nextStore.slots[id];
+  if (id === nextStore.activeSlotId) nextStore.activeSlotId = Object.keys(nextStore.slots)[0];
+  if (changeSaveSlots(nextStore, "delete that character")) renderSavesModal();
+}
+
+function backupSlot(id) {
+  if (!Object.hasOwn(masterStore.slots, id)) return;
+  const state = id === masterStore.activeSlotId ? gameState : masterStore.slots[id];
+  const backup = { format: "MaltonOfflineCharacter", version: 2, gameState: state };
+  downloadSaveText(JSON.stringify(backup, null, 2), `malton_${saveFilenamePart(state.player.name)}.json`);
+}
+
+function exportSaveJSON() {
+  backupSlot(masterStore.activeSlotId);
+}
+
+function copySaveString() {
+  const raw = JSON.stringify(gameState);
+  const input = document.getElementById("save-text");
+  input.value = raw;
+  input.select();
+  navigator.clipboard?.writeText(raw);
+  addLog("Save string copied to clipboard.", "sys");
+}
+
+function importSaveString() {
+  const raw = document.getElementById("save-text").value.trim();
+  if (!raw) return;
+  let state;
+  const invalidMessage = "That file is not a valid Malton Offline character backup.";
+  try {
+    state = readCharacterBackup(raw);
+  } catch {
+    alert(invalidMessage);
+    return;
+  }
+  const nextStore = snapshotSaveStore();
+  addSaveSlot(nextStore, state);
+  const failure = applySaveStore(nextStore);
+  if (failure) {
+    alert(failure === "render" ? invalidMessage : "Could not save the imported character. Check that browser storage is available and try again.");
+    return;
+  }
+  closeModals();
+}
+
+function importSaveFile(event) {
+  const input = event.target;
+  const file = input.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    document.getElementById("save-text").value = String(reader.result ?? "");
+    input.value = "";
+    importSaveString();
+  };
+  reader.onerror = () => {
+    input.value = "";
+    alert("Could not read that backup file.");
+  };
+  reader.readAsText(file);
+}
+</script>
+<script data-source="scripts/features/building-and-equipment.js">
 /* =====================================================================
-   OFFLINE ENHANCEMENT LAYER — unlimited saves, local map visibility,
+   OFFLINE ENHANCEMENT LAYER — local map visibility,
    movement/barricade rules, equipment, and character editing.
    ===================================================================== */
 (function(){
   const oldRenderAll = renderAll;
-  const newId = () => "char_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,8);
-  const allSlotIds = () => Object.keys(masterStore.slots || {}).filter(id => !!masterStore.slots[id]);
-  function downloadJSON(data, filename){ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=filename; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1500); }
-  function randSuburb(){ return Math.floor(Math.random()*MALTON_SUBURBS.length); }
-  function ensureSettings(g){ g.settings=g.settings||{}; if(g.settings.autoTick===undefined)g.settings.autoTick=false; }
-
-  // Migrate legacy numeric slots and ensure each character remains independent.
-  if(!masterStore.slots) masterStore.slots={};
-  if(!masterStore.activeSlotId || !masterStore.slots[masterStore.activeSlotId]) masterStore.activeSlotId=allSlotIds()[0]||'slot_1';
-  allSlotIds().forEach(id=>ensureSettings(masterStore.slots[id]));
-  gameState=masterStore.slots[masterStore.activeSlotId] || gameState;
-
   // Character movement: ordinary survivors can enter/leave up to VSB+2;
   // zombies must reduce all barricades to zero before passing through.
   enterBuilding=function(){
@@ -2955,118 +3179,6 @@ renderAll();
     }
   };
 
-  // Unlimited save slots with individual deletion and portable backups.
-  renderSavesModal=function(){
-    const c=document.getElementById('slots-list'); if(!c)return;
-    const ids=allSlotIds();
-    c.innerHTML=ids.map((id,i)=>{
-      const g=masterStore.slots[id],active=id===masterStore.activeSlotId,p=g.player;
-      const place=getSuburbName(p.x,p.y)+' ['+p.x+','+p.y+']';
-      return '<div class="slot-box '+(active?'cur-slot':'')+'"><div><b>'+(i+1)+'. '+esc(p.name||'Unnamed Survivor')+'</b> — '+(p.isZombie?'Zombie':esc(p.charClass))+', Level '+p.level+' — '+esc(place)+' '+(active?'<span class="hl-good">[ACTIVE]</span>':'')+'</div><div><button onclick="switchSaveSlot(\''+id+'\', '+(i+1)+')">'+(active?'Reload':'Load')+'</button> <button onclick="backupSlot(\''+id+'\')">Backup JSON</button> <button onclick="deleteSaveSlot(\''+id+'\')">Delete</button></div></div>';
-    }).join('') || '<p>No character slots yet.</p>';
-    const sel=document.getElementById('nc-suburb');
-    if(sel && sel.options.length<=1){sel.innerHTML='<option value="random">Random starting suburb</option>'+MALTON_SUBURBS.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');}
-  };
-  switchSaveSlot=function(id){ if(!masterStore.slots[id])return; saveMasterStore(); masterStore.activeSlotId=id; gameState=masterStore.slots[id]; initializePlayerCombatRecord(gameState.player); saveMasterStore(); renderSavesModal(); renderAll(); };
-  createNewCharInSlot=function(){
-    const name=(document.getElementById('nc-name').value||'').trim()||('Survivor '+String(allSlotIds().length+1).padStart(3,'0'));
-    const cls=document.getElementById('nc-class').value,sel=document.getElementById('nc-suburb').value;
-    const sub=sel==='random'?randSuburb():Math.max(0,Math.min(99,parseInt(sel,10)||0));
-    saveMasterStore(); const id=newId(); masterStore.activeSlotId=id;
-    gameState=createFreshGameState(name,name,cls,sub); gameState.player.bio=''; gameState.player.zombieBio='';
-    masterStore.slots[id]=gameState; saveMasterStore(); document.getElementById('nc-name').value=''; closeModals(); renderAll(); restartUrbanAutoTimer();
-  };
-  backupSlot=function(id){const g=masterStore.slots[id];if(g)downloadJSON({format:'MaltonOfflineCharacter',version:2,gameState:g},'malton_'+(g.player.name||'character').replace(/[^a-z0-9_-]/gi,'_')+'.json');};
-  deleteSaveSlot=function(id){
-    if(!masterStore.slots[id])return; if(allSlotIds().length<=1){alert('Keep at least one character slot.');return;}
-    const nm=masterStore.slots[id].player.name||id;if(!confirm('Delete '+nm+' and its saved progress? This cannot be undone unless you backed it up.'))return;
-    delete masterStore.slots[id];
-    if (masterStore.activeSlotId === id) {
-      masterStore.activeSlotId = allSlotIds()[0];
-      gameState = masterStore.slots[masterStore.activeSlotId];
-      initializePlayerCombatRecord(gameState.player);
-      restartUrbanAutoTimer();
-    }
-    saveMasterStore();renderSavesModal();renderAll();
-  };
-  exportSaveJSON=function(){backupSlot(masterStore.activeSlotId);};
-  importSaveFile=function(event){const file=event.target.files&&event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{document.getElementById('save-text').value=String(reader.result||'');importSaveString();event.target.value='';};reader.onerror=()=>alert('Could not read that backup file.');reader.readAsText(file);};
-  function readCharacterBackup(raw) {
-    const backup = JSON.parse(raw);
-    const state = backup?.gameState ?? backup;
-    const player = state?.player;
-    const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    const isCoordinate = value => Number.isInteger(value) && value >= 0 && value < 100;
-
-    if (!isRecord(state) || !isRecord(player) || !isRecord(state.blockMods) ||
-        !isCoordinate(player.x) || !isCoordinate(player.y) ||
-        !Number.isSafeInteger(state.worldTick) || state.worldTick < 0 ||
-        !Array.isArray(player.inventory) || !Array.isArray(player.skills) ||
-        !Array.isArray(state.npcs)) {
-      throw new Error('Incomplete character backup');
-    }
-
-    if (!player.inventory.every(item => isRecord(item) && typeof item.name === 'string') ||
-        !player.skills.every(skill => typeof skill === 'string') ||
-        !state.npcs.every(npc => isRecord(npc) && isCoordinate(npc.x) && isCoordinate(npc.y)) ||
-        !Object.values(state.blockMods).every(isRecord) ||
-        (state.settings != null && !isRecord(state.settings)) ||
-        (state.logs != null && (!Array.isArray(state.logs) || !state.logs.every(isRecord))) ||
-        (player.radioFreq != null && !Number.isFinite(player.radioFreq))) {
-      throw new Error('Invalid character data');
-    }
-
-    state.logs ??= [];
-    player.radioFreq ??= 27.45;
-    player.name = typeof player.name === 'string' && player.name.trim() ? player.name : 'Imported Character';
-    state.slotLabel = player.name;
-    ensureSettings(state);
-    initializePlayerCombatRecord(player);
-    return state;
-  }
-
-  window.importSaveString = function () {
-    const raw = document.getElementById('save-text').value.trim();
-    if (!raw) return;
-
-    let importedState;
-    try {
-      importedState = readCharacterBackup(raw);
-    } catch {
-      alert('That file is not a valid Malton Offline character backup.');
-      return;
-    }
-
-    const previousState = gameState;
-    const id = newId();
-    const nextStore = {
-      ...masterStore,
-      activeSlotId: id,
-      slots: { ...masterStore.slots, [id]: importedState }
-    };
-
-    // Check that the candidate renders before committing the active slot.
-    previewingSaveImport = true;
-    let failureMessage = 'That file is not a valid Malton Offline character backup.';
-    try {
-      gameState = importedState;
-      renderAll();
-
-      failureMessage = 'Could not save the imported character. Check that browser storage is available and try again.';
-      localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(nextStore));
-      masterStore = nextStore;
-    } catch {
-      gameState = previousState;
-      renderAll();
-      alert(failureMessage);
-      return;
-    } finally {
-      previewingSaveImport = false;
-    }
-
-    closeModals();
-    restartUrbanAutoTimer();
-  };
   // Self profile editor: unlimited name and description edits, independent per slot.
   inspectPlayerProfile=function(){const p=gameState.player,skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
     document.getElementById('prof-title').textContent='Profile: '+p.name;
@@ -3110,10 +3222,6 @@ renderAll();
   refuelGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Fuel Can');if(!p.inside||i<0||!b.mod.generator)return;if(!spendAP(1))return;b.mod.fuel=Math.min(10,(b.mod.fuel||0)+5);b.mod.lastFuelDay=worldDay();p.inventory.splice(i,1);gainXP(3);addLog('Generator refuelled. Fuel: '+b.mod.fuel+'/10.','heal');renderAll();};
   installRadioHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Radio Transceiver');if(!p.inside||i<0||b.mod.transceiver)return;if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(i,1);gainXP(2);addLog('Radio transceiver installed.','radio');renderAll();};
 
-  // Create initial generic survivor if migrating a brand-new installation.
-  if(!masterStore.slots[masterStore.activeSlotId]){const sub=randSuburb();gameState=createFreshGameState('Survivor 001','Survivor 001','Lab Tech',sub);masterStore.slots[masterStore.activeSlotId]=gameState;saveMasterStore();}
-  // Ensure settings persist and map selectors are populated.
-  if(document.getElementById('nc-suburb'))document.getElementById('nc-suburb').innerHTML='<option value="random">Random starting suburb</option>'+MALTON_SUBURBS.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');
   renderAll();
 })();
 </script>
@@ -4268,8 +4376,13 @@ renderAll();
 
   const previousRender=renderAll;
   renderAll=function(){
-    // Keep the rest of the interface rendering even if a legacy renderer throws.
-    try{previousRender();}catch(err){console.error('Legacy render error:',err);}
+    // Let save transactions reject a candidate that fails to render.
+    try {
+      previousRender();
+    } catch (err) {
+      if (previewingSaveChange) throw err;
+      console.error('Legacy render error:', err);
+    }
     const p=pl(),b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(!box)return;
     // Remove stale duplicate controls before rebuilding the relevant actions.
@@ -4859,17 +4972,6 @@ renderAll();
   };
 
   // 6. SETTINGS: LOCATION COORDS/SUBURB TOGGLE (DEFAULT OFF) & EVENT LOG FILTERS
-  gameState.settings = gameState.settings || {};
-  if (gameState.settings.showLocationDetails === undefined) gameState.settings.showLocationDetails = false;
-  gameState.settings.logFilters = gameState.settings.logFilters || {
-    onlyLast: false,
-    hideMove: false,
-    hideCombat: false,
-    hideSearch: false,
-    hideSpeech: false,
-    hideSys: false
-  };
-
   const prevRenderSettings = renderSettingsModal;
   renderSettingsModal = function () {
     prevRenderSettings();
@@ -4966,28 +5068,10 @@ renderAll();
   const player = () => gameState.player;
   const weightOf = ch => (ch.inventory || []).reduce((sum, it) => sum + (ITEMS_INFO[it.name]?.weight || 1), 0);
   const encPercent = ch => Math.round(weightOf(ch) / 24 * 100);
-  const ensureSettings = () => {
-    gameState.settings = gameState.settings || {};
-    const s = gameState.settings;
-    if (s.autoTickDefaultApplied === undefined) {
-      // The requested default is automatic simulation ON; subsequent user choices persist.
-      s.autoTick = true;
-      s.autoTickDefaultApplied = true;
-    }
-    if (s.autoTickInterval == null) s.autoTickInterval = 12000;
-    if (s.stopPickupAtFull == null) s.stopPickupAtFull = false;
-    if (s.showCombatRecord == null) s.showCombatRecord = true;
-    s.logFilters = s.logFilters || {};
-    if (s.logFilters.hideCombat == null) s.logFilters.hideCombat = false;
-    player().autoDiscardItems = Array.isArray(player().autoDiscardItems) ? player().autoDiscardItems : [];
-  };
-  ensureSettings();
-
   // Settings panel: adjustable timer, encumbrance guard, combat-record visibility,
   // and the per-character keep/discard list.
   const previousSettingsRender = renderSettingsModal;
   renderSettingsModal = function () {
-    ensureSettings();
     previousSettingsRender();
     const card = document.querySelector('#modal-settings .modal-card');
     if (!card) return;
@@ -5012,7 +5096,7 @@ renderAll();
       itemNames.map(n=>'<label style="font-weight:normal"><input type="checkbox" '+(discard.has(n)?'checked':'')+' onchange="setAutoDiscard(\''+esc(n)+'\',this.checked)"> '+esc(n)+'</label>').join('') + '</div>';
   };
   window.setUrbanSetting = function (key, value) {
-    ensureSettings(); gameState.settings[key] = value; saveMasterStore(); renderAll();
+    gameState.settings[key] = value; saveMasterStore(); renderAll();
     if (key === "autoTick") restartUrbanAutoTimer();
   };
   window.applyUrbanTickInterval = function () {
@@ -5029,7 +5113,6 @@ renderAll();
   // only later pickups are blocked once the pre-pickup weight is already full.
   const previousSearch = searchArea;
   searchArea = function () {
-    ensureSettings();
     const ch = player();
     const before = (ch.inventory || []).slice();
     const beforeWeight = weightOf(ch);
@@ -5167,15 +5250,6 @@ renderAll();
     const body=document.getElementById('city-stats-body');
     body.innerHTML='<p>Active Characters: <b>'+chars.length+'</b><br>Standing Survivors: '+survivors.length+' ('+pct(survivors.length)+'%)<br>Standing Zombies: '+zombies.length+' ('+pct(zombies.length)+'%)<br>Dead Bodies: '+bodies+'<br>Revivifying Bodies: '+reviving+'<br>Standing Zombie Hunters: '+hunters+'<br>Standing Brain Rotters: '+rotters+'<br>Christmas Trees: '+trees+'</p><p><small>Counts are recalculated from the currently loaded character slot and its simulated NPCs whenever Stats is opened.</small></p><h4>Most Populated Suburbs:</h4><ol>'+top.map(x=>'<li>'+esc(x[0])+': '+x[1]+'</li>').join('')+'</ol>';
     closeModals(); modal.style.display='block';
-  };
-
-  // Migrate older character slots once, then preserve each slot's later toggle choice.
-  const previousSwitchSlot = switchSaveSlot;
-  switchSaveSlot = function (...args) {
-    const result = previousSwitchSlot(...args);
-    ensureSettings(); saveMasterStore();
-    restartUrbanAutoTimer();
-    return result;
   };
 
   saveMasterStore();

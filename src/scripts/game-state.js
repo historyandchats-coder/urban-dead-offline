@@ -23,29 +23,6 @@ function getAuthenticTile(x, y) {
   return { name, cls };
 }
 
-// MULTI-SLOT SAVE ARCHITECTURE
-const MASTER_STORAGE_KEY = "UD_OFFLINE_10K_CLASSIC_V1_" + (location.pathname || "offline").replace(/[^a-z0-9]/gi, "_");
-
-function loadMasterStore() {
-  try {
-    const raw = localStorage.getItem(MASTER_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (e) {}
-  return { activeSlotId: "slot_1", slots: {} };
-}
-
-// Rendering an imported character can call saveMasterStore through several renderers.
-let previewingSaveImport = false;
-let processingWorldTurns = false;
-
-function saveMasterStore() {
-  if (previewingSaveImport || processingWorldTurns) return;
-  try {
-    masterStore.slots[masterStore.activeSlotId] = gameState;
-    localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(masterStore));
-  } catch (e) {}
-}
-
 // AI SURVIVORS & ZOMBIES (Including classic Yagoton Clinic regulars)
 const AI_FIRST_NAMES = ["Marcus","Elena","Sgt. Miller","Dr. Vance","Sarah","Darius","Kira","Hector","Nadia","Cole","Tessa","Gideon","Maya","Bram","Vesper","Orlok","Caleb","Rowan","Juno","Soren"];
 const AI_LAST_NAMES = ["Vance","Kerr","Mercer","Holloway","Frost","Graves","Steele","Reyes","Bishop","Cross","Sterling","Vane","Thorne","Murnau","Harker","Black"];
@@ -254,14 +231,6 @@ function createFreshGameState(slotLabel, charName, charClass, startSuburbIdx) {
   initializePlayerCombatRecord(state.player).deaths = isZombie ? 1 : 0;
   return state;
 }
-
-let masterStore = loadMasterStore();
-if (!masterStore.slots[masterStore.activeSlotId]) {
-  masterStore.slots[masterStore.activeSlotId] = createFreshGameState("Survivor 001", "Survivor 001", "Lab Tech", Math.floor(Math.random() * 100));
-  saveMasterStore();
-}
-let gameState = masterStore.slots[masterStore.activeSlotId];
-initializePlayerCombatRecord(gameState.player);
 
 function getBlockState(x, y) {
   const tile = getAuthenticTile(x, y);

@@ -22,8 +22,13 @@
 
   const previousRender=renderAll;
   renderAll=function(){
-    // Keep the rest of the interface rendering even if a legacy renderer throws.
-    try{previousRender();}catch(err){console.error('Legacy render error:',err);}
+    // Let save transactions reject a candidate that fails to render.
+    try {
+      previousRender();
+    } catch (err) {
+      if (previewingSaveChange) throw err;
+      console.error('Legacy render error:', err);
+    }
     const p=pl(),b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(!box)return;
     // Remove stale duplicate controls before rebuilding the relevant actions.

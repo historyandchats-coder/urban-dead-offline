@@ -175,16 +175,21 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
       const badItem = structuredClone(valid);
       badItem.player.inventory = [null];
       const invalidNestedValue = submit(JSON.stringify(badItem));
-      const originalRender = renderAll;
+      const badRadio = structuredClone(valid);
+      Object.assign(badRadio.player, { x: 43, y: 16, inside: true, isZombie: false, inventory: [{ name: 'Radio' }] });
+      badRadio.blockMods['43,16'].transceiver = false;
+      badRadio.radioMessages = { freq: 27.45, message: 'Expected a list of messages' };
+      const invalidRadioHistory = submit(JSON.stringify(badRadio));
+      const originalRender = renderCommunications;
       let renderFailure;
       try {
-        renderAll = () => {
-          originalRender();
+        renderCommunications = (...args) => {
           if (gameState.player.name === valid.player.name) throw new Error('Test render failure');
+          originalRender(...args);
         };
         renderFailure = submit(JSON.stringify(valid));
       } finally {
-        renderAll = originalRender;
+        renderCommunications = originalRender;
       }
 
       const originalWrite = Storage.prototype.setItem;
@@ -195,15 +200,16 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
       } finally {
         Storage.prototype.setItem = originalWrite;
       }
-      return { malformed, invalidNestedValue, renderFailure, storageFailure, alerts, initialId };
+      return { malformed, invalidNestedValue, invalidRadioHistory, renderFailure, storageFailure, alerts, initialId };
     });
     assert.equal(result.malformed, true);
     assert.equal(result.invalidNestedValue, true);
+    assert.equal(result.invalidRadioHistory, true);
     assert.equal(result.renderFailure, true);
     assert.equal(result.storageFailure, true);
-    assert.equal(result.alerts.length, 4);
+    assert.equal(result.alerts.length, 5);
     assert.match(result.alerts[0], /not a valid/);
-    assert.match(result.alerts[3], /Could not save the imported character/);
+    assert.match(result.alerts[4], /Could not save the imported character/);
     await game.reload();
     assert.deepEqual(await game.run(() => [masterStore.activeSlotId, gameState.player.name]),
       [result.initialId, 'Survivor 001']);
@@ -865,9 +871,7 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
 
     await game.run(() => {
       openModal('modal-saves');
-      const switchButton = Array.from(document.querySelectorAll('#slots-list button'))
-        .find(button => button.getAttribute('onclick')?.startsWith("switchSaveSlot('slot_2'"));
-      switchButton.click();
+      document.querySelector('#slots-list [data-slot-id="slot_2"] button').click();
       grantBonusXP(10);
     });
     await game.reload();
@@ -878,6 +882,160 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
       infiniteAP: gameState.settings.infiniteAP,
       scoutXP: masterStore.slots.slot_1.player.xp
     })), { active: 'slot_2', name: 'Archived Medic', xp: 101, infiniteAP: true, scoutXP: 240 });
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('a slot saved by the old importer no longer blocks other characters', async () => {
+    const rejectedSlot = { player: { name: 'Incomplete' }, blockMods: {}, npcs: [] };
+    await game.run(broken => {
+      const store = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY));
+      store.slots.char_broken_import = broken;
+      store.activeSlotId = 'char_broken_import';
+      localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(store));
+    }, rejectedSlot);
+    await game.reload();
+    const result = await game.run(async () => {
+      openModal('modal-saves');
+      const button = document.querySelector('#save-recovery-list button');
+      let download;
+      const click = HTMLAnchorElement.prototype.click;
+      try {
+        HTMLAnchorElement.prototype.click = function () {
+          download = fetch(this.href).then(response => response.json());
+        };
+        button.click();
+        return {
+          active: masterStore.activeSlotId,
+          slots: Object.keys(masterStore.slots),
+          original: await download,
+          noticeVisible: !document.getElementById('save-recovery-notice').hidden,
+          status: button.parentElement.textContent
+        };
+      } finally {
+        HTMLAnchorElement.prototype.click = click;
+      }
+    });
+    assert.equal(result.active, 'slot_1');
+    assert.deepEqual(result.slots, ['slot_1', 'slot_2']);
+    assert.deepEqual(result.original, rejectedSlot);
+    assert.equal(result.noticeVisible, true);
+    assert.match(result.status, /Could not be loaded/);
+    await game.reload();
+    assert.deepEqual(await game.run(() => [gameState.player.name, masterStore.recovery.length]), ['Archived Scout', 1]);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('a partially imported slot keeps valid character progress and becomes playable', async () => {
+    const damaged = {
+      player: { name: 'Recovered Medic', charClass: 'Medic', x: 43, y: 16, hp: 28, xp: 172,
+        skills: [null, 'first_aid'], inventory: [{ name: 'Pistol', ammo: 2 }, null], stats: { deaths: 3 } },
+      worldTick: 27,
+      settings: { autoTick: false, logFilters: { hideCombat: true } },
+      blockMods: { '43,16': { generator: true, fuel: 2 }, '20,15': null },
+      npcs: [null], logs: [{ tick: 26, type: 'sys', text: 'Previous event' }, null]
+    };
+    await game.run(state => {
+      localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify({ activeSlotId: 'char_partial', slots: { char_partial: state } }));
+    }, damaged);
+    await game.reload();
+    const result = await game.run(() => {
+      openModal('modal-saves');
+      const { player, settings } = gameState;
+      const recovered = {
+        id: masterStore.activeSlotId,
+        progress: [player.name, player.xp, player.hp, player.stats.deaths, gameState.worldTick],
+        inventory: player.inventory,
+        skills: player.skills,
+        fuel: gameState.blockMods['43,16'].fuel,
+        log: gameState.logs[0].text,
+        settings: [settings.autoTick, settings.logFilters.hideCombat],
+        original: JSON.parse(masterStore.recovery[0].raw),
+        status: document.getElementById('save-recovery-list').textContent
+      };
+      advanceWorldTurn(1, 'manual');
+      return recovered;
+    });
+    assert.deepEqual(result, {
+      id: 'char_partial', progress: ['Recovered Medic', 172, 28, 3, 27], inventory: [{ name: 'Pistol', ammo: 2 }],
+      skills: ['first_aid'], fuel: 2, log: 'Previous event', settings: [false, true], original: damaged,
+      status: 'Recovered Medic — Repaired and available to play. Download Original'
+    });
+    await game.reload();
+    assert.deepEqual(await game.run(() => [gameState.worldTick, masterStore.recovery.length]), [28, 1]);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('a fresh playable slot is available when no saved character can load', async () => {
+    await game.run(() => localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify({
+      activeSlotId: 'char_broken', slots: { char_broken: { player: { x: 102, y: 16 }, blockMods: {}, npcs: [] } }
+    })));
+    await game.reload();
+    assert.deepEqual(await game.run(() => [
+      masterStore.activeSlotId, gameState.player.name, masterStore.recovery[0].id,
+      JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY)).recovery[0].repaired
+    ]), ['slot_1', 'Survivor 001', 'char_broken', false]);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('startup recovers radio messages saved by the old importer', async () => {
+    const message = { freq: 27.45, text: 'Legacy radio transmission' };
+    await game.run(radioMessage => {
+      const state = structuredClone(gameState);
+      Object.assign(state.player, { x: 43, y: 16, inside: true, radioFreq: 27.45, inventory: [{ name: 'Radio' }] });
+      state.settings.autoTick = false;
+      state.blockMods['43,16'].transceiver = false;
+      state.radioMessages = radioMessage;
+      localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify({
+        activeSlotId: 'char_old_radio', slots: { char_old_radio: state }
+      }));
+    }, message);
+    await game.reload();
+    assert.deepEqual(await game.run(() => ({
+      active: masterStore.activeSlotId,
+      available: document.getElementById('radio-messages').textContent,
+      repaired: gameState.radioMessages,
+      original: JSON.parse(masterStore.recovery[0].raw).radioMessages
+    })), { active: 'char_old_radio', available: '[27.45] Legacy radio transmission', repaired: [message], original: message });
+    await game.reload();
+    assert.equal(await game.run(() => masterStore.recovery.length), 1);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('slot creation, switching, and deletion preserve progress if storage rejects a change', async () => {
+    const result = await game.run(() => {
+      openModal('modal-saves');
+      const firstId = masterStore.activeSlotId;
+      const nameInput = document.getElementById('nc-name');
+      nameInput.value = 'Second character';
+      createNewCharInSlot();
+      const secondId = masterStore.activeSlotId;
+      const previous = gameState;
+      const originalWrite = Storage.prototype.setItem;
+      const originalConfirm = window.confirm;
+      const saved = localStorage.getItem(MASTER_STORAGE_KEY);
+      let rolledBack;
+      try {
+        window.confirm = () => true;
+        Storage.prototype.setItem = () => { throw new DOMException('Test quota', 'QuotaExceededError'); };
+        deleteSaveSlot(secondId);
+        switchSaveSlot(firstId);
+        nameInput.value = 'Third character';
+        createNewCharInSlot();
+        rolledBack = gameState === previous && masterStore.activeSlotId === secondId &&
+          Object.keys(masterStore.slots).length === 2 && localStorage.getItem(MASTER_STORAGE_KEY) === saved;
+        Storage.prototype.setItem = originalWrite;
+        deleteSaveSlot(secondId);
+      } finally {
+        Storage.prototype.setItem = originalWrite;
+        window.confirm = originalConfirm;
+      }
+      return { rolledBack, didCreate: firstId !== secondId, firstId };
+    });
+    assert.equal(result.didCreate, true);
+    assert.equal(result.rolledBack, true);
+    await game.reload();
+    assert.deepEqual(await game.run(() => [masterStore.activeSlotId, Object.keys(masterStore.slots)]),
+      [result.firstId, [result.firstId]]);
     assert.deepEqual(game.exceptions, []);
   });
 });

@@ -36,7 +36,7 @@
           <a class="y" onclick="openModal('modal-map')">Malton Map</a>
         </p>
         <p style="margin:6px 0;">
-          <a class="y" onclick="openModal('modal-saves')">Save Slots [<span id="nav-slot">Slot 1</span>]</a>
+          <a class="y" onclick="openModal('modal-saves')">Save Slots [<span id="nav-slot">Slot 1</span>]<span id="save-recovery-notice" hidden> · Recovery available</span></a>
           <a class="y" onclick="openModal('modal-settings')">Settings</a>
           <a class="y" onclick="instantRefillAP()">Refill AP (50)</a>
           <a class="y" id="btn-revive-me" onclick="instantRevive()" style="display:none;">Revive Me</a>
@@ -155,6 +155,7 @@
       Create unlimited independent character slots. Switch, delete, or back up each character as a portable JSON file. Imports create a new slot by default.
     </p>
     <div id="slots-list"></div>
+    <div id="save-recovery-list" hidden></div>
     <hr style="border-color:#454;">
     <h4 style="margin:6px 0; color:#efe;">Create New Character (Creates a Separate Slot)</h4>
     <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
@@ -212,13 +213,15 @@
 <script src="scripts/map-data.js"></script>
 <script src="scripts/rules-data.js"></script>
 <script src="scripts/game-state.js"></script>
+<script src="scripts/saves.js"></script>
 <script src="scripts/combat.js"></script>
 <script src="scripts/player-actions.js"></script>
 <script src="scripts/world-turns.js"></script>
 <script src="scripts/sandbox-actions.js"></script>
 <script src="scripts/communications.js"></script>
 <script src="scripts/interface.js"></script>
-<script src="scripts/features/save-slots.js"></script>
+<script src="scripts/save-menu.js"></script>
+<script src="scripts/features/building-and-equipment.js"></script>
 <script src="scripts/features/building-visibility.js"></script>
 <script src="scripts/features/combat-and-radio.js"></script>
 <script src="scripts/features/skill-tree-and-fences.js"></script>

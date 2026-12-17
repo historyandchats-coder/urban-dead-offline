@@ -1,21 +1,9 @@
 /* =====================================================================
-   OFFLINE ENHANCEMENT LAYER — unlimited saves, local map visibility,
+   OFFLINE ENHANCEMENT LAYER — local map visibility,
    movement/barricade rules, equipment, and character editing.
    ===================================================================== */
 (function(){
   const oldRenderAll = renderAll;
-  const newId = () => "char_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,8);
-  const allSlotIds = () => Object.keys(masterStore.slots || {}).filter(id => !!masterStore.slots[id]);
-  function downloadJSON(data, filename){ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=filename; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1500); }
-  function randSuburb(){ return Math.floor(Math.random()*MALTON_SUBURBS.length); }
-  function ensureSettings(g){ g.settings=g.settings||{}; if(g.settings.autoTick===undefined)g.settings.autoTick=false; }
-
-  // Migrate legacy numeric slots and ensure each character remains independent.
-  if(!masterStore.slots) masterStore.slots={};
-  if(!masterStore.activeSlotId || !masterStore.slots[masterStore.activeSlotId]) masterStore.activeSlotId=allSlotIds()[0]||'slot_1';
-  allSlotIds().forEach(id=>ensureSettings(masterStore.slots[id]));
-  gameState=masterStore.slots[masterStore.activeSlotId] || gameState;
-
   // Character movement: ordinary survivors can enter/leave up to VSB+2;
   // zombies must reduce all barricades to zero before passing through.
   enterBuilding=function(){
@@ -65,118 +53,6 @@
     }
   };
 
-  // Unlimited save slots with individual deletion and portable backups.
-  renderSavesModal=function(){
-    const c=document.getElementById('slots-list'); if(!c)return;
-    const ids=allSlotIds();
-    c.innerHTML=ids.map((id,i)=>{
-      const g=masterStore.slots[id],active=id===masterStore.activeSlotId,p=g.player;
-      const place=getSuburbName(p.x,p.y)+' ['+p.x+','+p.y+']';
-      return '<div class="slot-box '+(active?'cur-slot':'')+'"><div><b>'+(i+1)+'. '+esc(p.name||'Unnamed Survivor')+'</b> — '+(p.isZombie?'Zombie':esc(p.charClass))+', Level '+p.level+' — '+esc(place)+' '+(active?'<span class="hl-good">[ACTIVE]</span>':'')+'</div><div><button onclick="switchSaveSlot(\''+id+'\', '+(i+1)+')">'+(active?'Reload':'Load')+'</button> <button onclick="backupSlot(\''+id+'\')">Backup JSON</button> <button onclick="deleteSaveSlot(\''+id+'\')">Delete</button></div></div>';
-    }).join('') || '<p>No character slots yet.</p>';
-    const sel=document.getElementById('nc-suburb');
-    if(sel && sel.options.length<=1){sel.innerHTML='<option value="random">Random starting suburb</option>'+MALTON_SUBURBS.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');}
-  };
-  switchSaveSlot=function(id){ if(!masterStore.slots[id])return; saveMasterStore(); masterStore.activeSlotId=id; gameState=masterStore.slots[id]; initializePlayerCombatRecord(gameState.player); saveMasterStore(); renderSavesModal(); renderAll(); };
-  createNewCharInSlot=function(){
-    const name=(document.getElementById('nc-name').value||'').trim()||('Survivor '+String(allSlotIds().length+1).padStart(3,'0'));
-    const cls=document.getElementById('nc-class').value,sel=document.getElementById('nc-suburb').value;
-    const sub=sel==='random'?randSuburb():Math.max(0,Math.min(99,parseInt(sel,10)||0));
-    saveMasterStore(); const id=newId(); masterStore.activeSlotId=id;
-    gameState=createFreshGameState(name,name,cls,sub); gameState.player.bio=''; gameState.player.zombieBio='';
-    masterStore.slots[id]=gameState; saveMasterStore(); document.getElementById('nc-name').value=''; closeModals(); renderAll(); restartUrbanAutoTimer();
-  };
-  backupSlot=function(id){const g=masterStore.slots[id];if(g)downloadJSON({format:'MaltonOfflineCharacter',version:2,gameState:g},'malton_'+(g.player.name||'character').replace(/[^a-z0-9_-]/gi,'_')+'.json');};
-  deleteSaveSlot=function(id){
-    if(!masterStore.slots[id])return; if(allSlotIds().length<=1){alert('Keep at least one character slot.');return;}
-    const nm=masterStore.slots[id].player.name||id;if(!confirm('Delete '+nm+' and its saved progress? This cannot be undone unless you backed it up.'))return;
-    delete masterStore.slots[id];
-    if (masterStore.activeSlotId === id) {
-      masterStore.activeSlotId = allSlotIds()[0];
-      gameState = masterStore.slots[masterStore.activeSlotId];
-      initializePlayerCombatRecord(gameState.player);
-      restartUrbanAutoTimer();
-    }
-    saveMasterStore();renderSavesModal();renderAll();
-  };
-  exportSaveJSON=function(){backupSlot(masterStore.activeSlotId);};
-  importSaveFile=function(event){const file=event.target.files&&event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{document.getElementById('save-text').value=String(reader.result||'');importSaveString();event.target.value='';};reader.onerror=()=>alert('Could not read that backup file.');reader.readAsText(file);};
-  function readCharacterBackup(raw) {
-    const backup = JSON.parse(raw);
-    const state = backup?.gameState ?? backup;
-    const player = state?.player;
-    const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    const isCoordinate = value => Number.isInteger(value) && value >= 0 && value < 100;
-
-    if (!isRecord(state) || !isRecord(player) || !isRecord(state.blockMods) ||
-        !isCoordinate(player.x) || !isCoordinate(player.y) ||
-        !Number.isSafeInteger(state.worldTick) || state.worldTick < 0 ||
-        !Array.isArray(player.inventory) || !Array.isArray(player.skills) ||
-        !Array.isArray(state.npcs)) {
-      throw new Error('Incomplete character backup');
-    }
-
-    if (!player.inventory.every(item => isRecord(item) && typeof item.name === 'string') ||
-        !player.skills.every(skill => typeof skill === 'string') ||
-        !state.npcs.every(npc => isRecord(npc) && isCoordinate(npc.x) && isCoordinate(npc.y)) ||
-        !Object.values(state.blockMods).every(isRecord) ||
-        (state.settings != null && !isRecord(state.settings)) ||
-        (state.logs != null && (!Array.isArray(state.logs) || !state.logs.every(isRecord))) ||
-        (player.radioFreq != null && !Number.isFinite(player.radioFreq))) {
-      throw new Error('Invalid character data');
-    }
-
-    state.logs ??= [];
-    player.radioFreq ??= 27.45;
-    player.name = typeof player.name === 'string' && player.name.trim() ? player.name : 'Imported Character';
-    state.slotLabel = player.name;
-    ensureSettings(state);
-    initializePlayerCombatRecord(player);
-    return state;
-  }
-
-  window.importSaveString = function () {
-    const raw = document.getElementById('save-text').value.trim();
-    if (!raw) return;
-
-    let importedState;
-    try {
-      importedState = readCharacterBackup(raw);
-    } catch {
-      alert('That file is not a valid Malton Offline character backup.');
-      return;
-    }
-
-    const previousState = gameState;
-    const id = newId();
-    const nextStore = {
-      ...masterStore,
-      activeSlotId: id,
-      slots: { ...masterStore.slots, [id]: importedState }
-    };
-
-    // Check that the candidate renders before committing the active slot.
-    previewingSaveImport = true;
-    let failureMessage = 'That file is not a valid Malton Offline character backup.';
-    try {
-      gameState = importedState;
-      renderAll();
-
-      failureMessage = 'Could not save the imported character. Check that browser storage is available and try again.';
-      localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(nextStore));
-      masterStore = nextStore;
-    } catch {
-      gameState = previousState;
-      renderAll();
-      alert(failureMessage);
-      return;
-    } finally {
-      previewingSaveImport = false;
-    }
-
-    closeModals();
-    restartUrbanAutoTimer();
-  };
   // Self profile editor: unlimited name and description edits, independent per slot.
   inspectPlayerProfile=function(){const p=gameState.player,skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
     document.getElementById('prof-title').textContent='Profile: '+p.name;
@@ -220,9 +96,5 @@
   refuelGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Fuel Can');if(!p.inside||i<0||!b.mod.generator)return;if(!spendAP(1))return;b.mod.fuel=Math.min(10,(b.mod.fuel||0)+5);b.mod.lastFuelDay=worldDay();p.inventory.splice(i,1);gainXP(3);addLog('Generator refuelled. Fuel: '+b.mod.fuel+'/10.','heal');renderAll();};
   installRadioHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Radio Transceiver');if(!p.inside||i<0||b.mod.transceiver)return;if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(i,1);gainXP(2);addLog('Radio transceiver installed.','radio');renderAll();};
 
-  // Create initial generic survivor if migrating a brand-new installation.
-  if(!masterStore.slots[masterStore.activeSlotId]){const sub=randSuburb();gameState=createFreshGameState('Survivor 001','Survivor 001','Lab Tech',sub);masterStore.slots[masterStore.activeSlotId]=gameState;saveMasterStore();}
-  // Ensure settings persist and map selectors are populated.
-  if(document.getElementById('nc-suburb'))document.getElementById('nc-suburb').innerHTML='<option value="random">Random starting suburb</option>'+MALTON_SUBURBS.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');
   renderAll();
 })();

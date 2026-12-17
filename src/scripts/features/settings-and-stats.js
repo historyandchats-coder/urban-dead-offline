@@ -6,28 +6,10 @@
   const player = () => gameState.player;
   const weightOf = ch => (ch.inventory || []).reduce((sum, it) => sum + (ITEMS_INFO[it.name]?.weight || 1), 0);
   const encPercent = ch => Math.round(weightOf(ch) / 24 * 100);
-  const ensureSettings = () => {
-    gameState.settings = gameState.settings || {};
-    const s = gameState.settings;
-    if (s.autoTickDefaultApplied === undefined) {
-      // The requested default is automatic simulation ON; subsequent user choices persist.
-      s.autoTick = true;
-      s.autoTickDefaultApplied = true;
-    }
-    if (s.autoTickInterval == null) s.autoTickInterval = 12000;
-    if (s.stopPickupAtFull == null) s.stopPickupAtFull = false;
-    if (s.showCombatRecord == null) s.showCombatRecord = true;
-    s.logFilters = s.logFilters || {};
-    if (s.logFilters.hideCombat == null) s.logFilters.hideCombat = false;
-    player().autoDiscardItems = Array.isArray(player().autoDiscardItems) ? player().autoDiscardItems : [];
-  };
-  ensureSettings();
-
   // Settings panel: adjustable timer, encumbrance guard, combat-record visibility,
   // and the per-character keep/discard list.
   const previousSettingsRender = renderSettingsModal;
   renderSettingsModal = function () {
-    ensureSettings();
     previousSettingsRender();
     const card = document.querySelector('#modal-settings .modal-card');
     if (!card) return;
@@ -52,7 +34,7 @@
       itemNames.map(n=>'<label style="font-weight:normal"><input type="checkbox" '+(discard.has(n)?'checked':'')+' onchange="setAutoDiscard(\''+esc(n)+'\',this.checked)"> '+esc(n)+'</label>').join('') + '</div>';
   };
   window.setUrbanSetting = function (key, value) {
-    ensureSettings(); gameState.settings[key] = value; saveMasterStore(); renderAll();
+    gameState.settings[key] = value; saveMasterStore(); renderAll();
     if (key === "autoTick") restartUrbanAutoTimer();
   };
   window.applyUrbanTickInterval = function () {
@@ -69,7 +51,6 @@
   // only later pickups are blocked once the pre-pickup weight is already full.
   const previousSearch = searchArea;
   searchArea = function () {
-    ensureSettings();
     const ch = player();
     const before = (ch.inventory || []).slice();
     const beforeWeight = weightOf(ch);
@@ -207,15 +188,6 @@
     const body=document.getElementById('city-stats-body');
     body.innerHTML='<p>Active Characters: <b>'+chars.length+'</b><br>Standing Survivors: '+survivors.length+' ('+pct(survivors.length)+'%)<br>Standing Zombies: '+zombies.length+' ('+pct(zombies.length)+'%)<br>Dead Bodies: '+bodies+'<br>Revivifying Bodies: '+reviving+'<br>Standing Zombie Hunters: '+hunters+'<br>Standing Brain Rotters: '+rotters+'<br>Christmas Trees: '+trees+'</p><p><small>Counts are recalculated from the currently loaded character slot and its simulated NPCs whenever Stats is opened.</small></p><h4>Most Populated Suburbs:</h4><ol>'+top.map(x=>'<li>'+esc(x[0])+': '+x[1]+'</li>').join('')+'</ol>';
     closeModals(); modal.style.display='block';
-  };
-
-  // Migrate older character slots once, then preserve each slot's later toggle choice.
-  const previousSwitchSlot = switchSaveSlot;
-  switchSaveSlot = function (...args) {
-    const result = previousSwitchSlot(...args);
-    ensureSettings(); saveMasterStore();
-    restartUrbanAutoTimer();
-    return result;
   };
 
   saveMasterStore();

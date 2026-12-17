@@ -221,17 +221,6 @@
   };
 
   // 6. SETTINGS: LOCATION COORDS/SUBURB TOGGLE (DEFAULT OFF) & EVENT LOG FILTERS
-  gameState.settings = gameState.settings || {};
-  if (gameState.settings.showLocationDetails === undefined) gameState.settings.showLocationDetails = false;
-  gameState.settings.logFilters = gameState.settings.logFilters || {
-    onlyLast: false,
-    hideMove: false,
-    hideCombat: false,
-    hideSearch: false,
-    hideSpeech: false,
-    hideSys: false
-  };
-
   const prevRenderSettings = renderSettingsModal;
   renderSettingsModal = function () {
     prevRenderSettings();
