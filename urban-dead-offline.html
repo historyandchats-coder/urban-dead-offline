@@ -792,7 +792,11 @@ function loadMasterStore() {
   return { activeSlotId: "slot_1", slots: {} };
 }
 
+// Rendering an imported character can call saveMasterStore through several renderers.
+let previewingSaveImport = false;
+
 function saveMasterStore() {
+  if (previewingSaveImport) return;
   try {
     masterStore.slots[masterStore.activeSlotId] = gameState;
     localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(masterStore));
@@ -1025,6 +1029,19 @@ function getBlockState(x, y) {
     info: info,
     mod: gameState.blockMods[key]
   };
+}
+
+function isSpecialDarkBuilding(b) {
+  return !!b && ["cinema0", "club0", "bank0"].includes(b.cls);
+}
+
+function hasPower(b) {
+  return !!(b && b.mod && b.mod.generator && b.mod.fuel > 0);
+}
+
+function esc(value) {
+  const entities = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"};
+  return String(value ?? "").replace(/[&<>"']/g, character => entities[character]);
 }
 
 function hasSkill(skillId) {
@@ -2295,22 +2312,6 @@ function copySaveString() {
   addLog("Save string copied to clipboard.", "sys");
 }
 
-function importSaveString() {
-  const raw = document.getElementById("save-text").value.trim();
-  if (!raw) return;
-  try {
-    const parsed = JSON.parse(raw);
-    if (!parsed.player || !parsed.blockMods) throw new Error("Invalid format");
-    gameState = parsed;
-    masterStore.slots[masterStore.activeSlotId] = gameState;
-    saveMasterStore();
-    closeModals();
-    renderAll();
-  } catch (e) {
-    alert("Invalid save string.");
-  }
-}
-
 function renderSettingsModal() {
   document.getElementById("set-autotick").checked = !!gameState.settings.autoTick;
   document.getElementById("set-infap").checked = !!gameState.settings.infiniteAP;
@@ -2355,10 +2356,8 @@ renderAll();
    ===================================================================== */
 (function(){
   const oldRenderAll = renderAll;
-  const esc = v => String(v ?? "").replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));
   const newId = () => "char_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,8);
   const allSlotIds = () => Object.keys(masterStore.slots || {}).filter(id => !!masterStore.slots[id]);
-  function persist(){ try { masterStore.slots[masterStore.activeSlotId]=gameState; localStorage.setItem(MASTER_STORAGE_KEY,JSON.stringify(masterStore)); } catch(e){} }
   function downloadJSON(data, filename){ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=filename; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1500); }
   function randSuburb(){ return Math.floor(Math.random()*MALTON_SUBURBS.length); }
   function ensureSettings(g){ g.settings=g.settings||{}; if(g.settings.autoTick===undefined)g.settings.autoTick=false; }
@@ -2439,36 +2438,105 @@ renderAll();
     const sel=document.getElementById('nc-suburb');
     if(sel && sel.options.length<=1){sel.innerHTML='<option value="random">Random starting suburb</option>'+MALTON_SUBURBS.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');}
   };
-  switchSaveSlot=function(id){ if(!masterStore.slots[id])return; persist(); masterStore.activeSlotId=id; gameState=masterStore.slots[id]; persist(); renderSavesModal(); renderAll(); };
+  switchSaveSlot=function(id){ if(!masterStore.slots[id])return; saveMasterStore(); masterStore.activeSlotId=id; gameState=masterStore.slots[id]; saveMasterStore(); renderSavesModal(); renderAll(); };
   createNewCharInSlot=function(){
     const name=(document.getElementById('nc-name').value||'').trim()||('Survivor '+String(allSlotIds().length+1).padStart(3,'0'));
     const cls=document.getElementById('nc-class').value,sel=document.getElementById('nc-suburb').value;
     const sub=sel==='random'?randSuburb():Math.max(0,Math.min(99,parseInt(sel,10)||0));
-    persist(); const id=newId(); masterStore.activeSlotId=id;
+    saveMasterStore(); const id=newId(); masterStore.activeSlotId=id;
     gameState=createFreshGameState(name,name,cls,sub); gameState.player.bio=''; gameState.player.zombieBio='';
-    masterStore.slots[id]=gameState; persist(); document.getElementById('nc-name').value=''; closeModals(); renderAll();
+    masterStore.slots[id]=gameState; saveMasterStore(); document.getElementById('nc-name').value=''; closeModals(); renderAll();
   };
   backupSlot=function(id){const g=masterStore.slots[id];if(g)downloadJSON({format:'MaltonOfflineCharacter',version:2,gameState:g},'malton_'+(g.player.name||'character').replace(/[^a-z0-9_-]/gi,'_')+'.json');};
   deleteSaveSlot=function(id){
     if(!masterStore.slots[id])return; if(allSlotIds().length<=1){alert('Keep at least one character slot.');return;}
     const nm=masterStore.slots[id].player.name||id;if(!confirm('Delete '+nm+' and its saved progress? This cannot be undone unless you backed it up.'))return;
     delete masterStore.slots[id]; if(masterStore.activeSlotId===id){masterStore.activeSlotId=allSlotIds()[0];gameState=masterStore.slots[masterStore.activeSlotId];}
-    persist();renderSavesModal();renderAll();
+    saveMasterStore();renderSavesModal();renderAll();
   };
   exportSaveJSON=function(){backupSlot(masterStore.activeSlotId);};
   importSaveFile=function(event){const file=event.target.files&&event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{document.getElementById('save-text').value=String(reader.result||'');importSaveString();event.target.value='';};reader.onerror=()=>alert('Could not read that backup file.');reader.readAsText(file);};
-  importSaveString=function(){
-    const raw=document.getElementById('save-text').value.trim();if(!raw)return;
-    try{const obj=JSON.parse(raw),g=obj.gameState||obj;if(!g.player||!g.blockMods||!Array.isArray(g.npcs))throw Error('bad');
-      persist();const id=newId();g.slotLabel=g.player.name||'Imported Character';ensureSettings(g);masterStore.slots[id]=g;masterStore.activeSlotId=id;gameState=g;persist();closeModals();renderAll();
-    }catch(e){alert('That file is not a valid Malton Offline character backup.');}
+  function readCharacterBackup(raw) {
+    const backup = JSON.parse(raw);
+    const state = backup?.gameState ?? backup;
+    const player = state?.player;
+    const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const isCoordinate = value => Number.isInteger(value) && value >= 0 && value < 100;
+
+    if (!isRecord(state) || !isRecord(player) || !isRecord(state.blockMods) ||
+        !isCoordinate(player.x) || !isCoordinate(player.y) ||
+        !Number.isSafeInteger(state.worldTick) || state.worldTick < 0 ||
+        !Array.isArray(player.inventory) || !Array.isArray(player.skills) ||
+        !Array.isArray(state.npcs)) {
+      throw new Error('Incomplete character backup');
+    }
+
+    if (!player.inventory.every(item => isRecord(item) && typeof item.name === 'string') ||
+        !player.skills.every(skill => typeof skill === 'string') ||
+        !state.npcs.every(npc => isRecord(npc) && isCoordinate(npc.x) && isCoordinate(npc.y)) ||
+        !Object.values(state.blockMods).every(isRecord) ||
+        (state.settings != null && !isRecord(state.settings)) ||
+        (state.logs != null && (!Array.isArray(state.logs) || !state.logs.every(isRecord))) ||
+        (player.radioFreq != null && !Number.isFinite(player.radioFreq))) {
+      throw new Error('Invalid character data');
+    }
+
+    state.logs ??= [];
+    player.radioFreq ??= 27.45;
+    player.name = typeof player.name === 'string' && player.name.trim() ? player.name : 'Imported Character';
+    state.slotLabel = player.name;
+    ensureSettings(state);
+    return state;
+  }
+
+  window.importSaveString = function () {
+    const raw = document.getElementById('save-text').value.trim();
+    if (!raw) return;
+
+    let importedState;
+    try {
+      importedState = readCharacterBackup(raw);
+    } catch {
+      alert('That file is not a valid Malton Offline character backup.');
+      return;
+    }
+
+    const previousState = gameState;
+    const id = newId();
+    const nextStore = {
+      ...masterStore,
+      activeSlotId: id,
+      slots: { ...masterStore.slots, [id]: importedState }
+    };
+
+    // Check that the candidate renders before committing the active slot.
+    previewingSaveImport = true;
+    let failureMessage = 'That file is not a valid Malton Offline character backup.';
+    try {
+      gameState = importedState;
+      renderAll();
+
+      failureMessage = 'Could not save the imported character. Check that browser storage is available and try again.';
+      localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(nextStore));
+      masterStore = nextStore;
+    } catch {
+      gameState = previousState;
+      renderAll();
+      alert(failureMessage);
+      return;
+    } finally {
+      previewingSaveImport = false;
+    }
+
+    closeModals();
+    window.restartUrbanAutoTimer();
   };
   // Self profile editor: unlimited name and description edits, independent per slot.
   inspectPlayerProfile=function(){const p=gameState.player,skills=(p.skills||[]).map(id=>SKILLS_DB.find(x=>x.id===id)?.name||id);
     document.getElementById('prof-title').textContent='Profile: '+p.name;
     document.getElementById('prof-body').innerHTML='<table style="width:100%;border-collapse:collapse;margin-bottom:8px"><tr><td><b>Class:</b></td><td>'+(p.isZombie?'Zombie':esc(p.charClass))+' (Level '+p.level+')</td></tr><tr><td><b>Group:</b></td><td><input id="edit-grp" value="'+esc(p.group)+'" style="width:240px"></td></tr><tr><td><b>Total XP:</b></td><td>'+p.totalXp+' XP ('+p.xp+' available)</td></tr><tr><td><b>Skills:</b></td><td>'+esc(skills.join(', ')||'None')+'</td></tr></table><p><b>Character name</b><br><input id="edit-char-name" maxlength="40" value="'+esc(p.name)+'" style="width:100%"></p><p><b>Human appearance</b><br><textarea id="edit-char-bio" maxlength="500" rows="3" style="width:100%">'+esc(p.bio||'')+'</textarea></p><p><b>Zombie appearance</b><br><textarea id="edit-zombie-bio" maxlength="500" rows="3" style="width:100%">'+esc(p.zombieBio||'')+'</textarea></p><button onclick="saveCharacterDescription()">Save Profile</button>';
   };
-  saveCharacterDescription=function(){const p=gameState.player;p.name=document.getElementById('edit-char-name').value.trim()||'Survivor';p.group=document.getElementById('edit-grp').value;p.bio=document.getElementById('edit-char-bio').value;p.zombieBio=document.getElementById('edit-zombie-bio').value;gameState.slotLabel=p.name;persist();addLog('Character profile updated.','sys');inspectPlayerProfile();renderAll();};
+  saveCharacterDescription=function(){const p=gameState.player;p.name=document.getElementById('edit-char-name').value.trim()||'Survivor';p.group=document.getElementById('edit-grp').value;p.bio=document.getElementById('edit-char-bio').value;p.zombieBio=document.getElementById('edit-zombie-bio').value;gameState.slotLabel=p.name;saveMasterStore();addLog('Character profile updated.','sys');inspectPlayerProfile();renderAll();};
 
   // Equipment installation and zombie sabotage.
   const baseUseItem=useItem;
@@ -2476,7 +2544,7 @@ renderAll();
     const p=gameState.player,item=p.inventory[idx],b=getBlockState(p.x,p.y);if(!item){return;}
     if(item.name==='Radio Transceiver'){
       if(!p.inside){addLog('Install the radio transceiver from inside a building.','sys');renderAll();return;}
-      if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(idx,1);gainXP(2);addLog('You install a radio transceiver in '+b.name+'. (+2 XP)','radio');persist();renderAll();return;
+      if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(idx,1);gainXP(2);addLog('You install a radio transceiver in '+b.name+'. (+2 XP)','radio');saveMasterStore();renderAll();return;
     }
     baseUseItem(idx,target);
   };
@@ -2503,7 +2571,7 @@ renderAll();
       if(!mod.generator||mod.fuel<=0)continue;const last=mod.lastFuelDay??oldDay;const elapsed=newDay-last;
       if(elapsed>=5){const units=Math.floor(elapsed/5);mod.fuel=Math.max(0,mod.fuel-units);mod.lastFuelDay=last+units*5;addLog('A generator at ['+key+'] used fuel after five in-game days. Remaining fuel: '+mod.fuel+'.','sys');}
     }}
-    if(!silent)renderAll();persist();
+    if(!silent)renderAll();saveMasterStore();
   };
   // Installed transceivers remain usable after leaving inventory.
   const baseBroadcast=broadcastRadio;
@@ -2521,14 +2589,14 @@ renderAll();
     }
     const radioEl=document.getElementById('radio-box');if(radioEl&&!p.isZombie&&(p.inventory.some(i=>i.name==='Radio Transceiver')||b.mod.transceiver)){radioEl.innerHTML='Radio: <b>'+p.radioFreq.toFixed(2)+' MHz</b> <button onclick="tuneRadio()">Retune</button><div style="display:flex;gap:3px;margin-top:3px"><input type="text" id="radio-input" placeholder="Broadcast..." style="flex:1" onkeydown="if(event.key===\'Enter\')broadcastRadio()"><button onclick="broadcastRadio()">Tx</button></div>';}
     if(p.inside&&p.isZombie){let extra='';if(b.mod.generator)extra+='<button onclick="attackInstalledEquipment(\'generator\')">Smash Generator</button>';if(b.mod.transceiver)extra+='<button onclick="attackInstalledEquipment(\'radio\')">Smash Radio Transceiver</button>';if(extra)box.insertAdjacentHTML('beforeend','<div class="action-row">'+extra+'</div>');}
-    persist();
+    saveMasterStore();
   };
   installGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Portable Generator');if(!p.inside||i<0||b.mod.generator)return;if(!spendAP(1))return;b.mod.generator=true;b.mod.fuel=5;b.mod.lastFuelDay=Math.floor(gameState.worldTick/50);p.inventory.splice(i,1);gainXP(5);addLog('You install a generator with five days of fuel.','heal');renderAll();};
   refuelGeneratorHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Fuel Can');if(!p.inside||i<0||!b.mod.generator)return;if(!spendAP(1))return;b.mod.fuel=Math.min(10,(b.mod.fuel||0)+5);b.mod.lastFuelDay=Math.floor(gameState.worldTick/50);p.inventory.splice(i,1);gainXP(3);addLog('Generator refuelled. Fuel: '+b.mod.fuel+'/10.','heal');renderAll();};
   installRadioHere=function(){const p=gameState.player,b=getBlockState(p.x,p.y),i=p.inventory.findIndex(x=>x.name==='Radio Transceiver');if(!p.inside||i<0||b.mod.transceiver)return;if(!spendAP(1))return;b.mod.transceiver=true;p.inventory.splice(i,1);gainXP(2);addLog('Radio transceiver installed.','radio');renderAll();};
 
   // Create initial generic survivor if migrating a brand-new installation.
-  if(!masterStore.slots[masterStore.activeSlotId]){const sub=randSuburb();gameState=createFreshGameState('Survivor 001','Survivor 001','Lab Tech',sub);masterStore.slots[masterStore.activeSlotId]=gameState;persist();}
+  if(!masterStore.slots[masterStore.activeSlotId]){const sub=randSuburb();gameState=createFreshGameState('Survivor 001','Survivor 001','Lab Tech',sub);masterStore.slots[masterStore.activeSlotId]=gameState;saveMasterStore();}
   // Ensure settings persist and map selectors are populated.
   if(document.getElementById('nc-suburb'))document.getElementById('nc-suburb').innerHTML='<option value="random">Random starting suburb</option>'+MALTON_SUBURBS.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');
   renderAll();
@@ -2771,8 +2839,6 @@ renderAll();
   // Rend Flesh damage is handled directly by the core combat engine (3 claw damage).
 
   // Final gameplay corrections: level/skill gating, building rules, repairs, doors, and warnings.
-  function isSpecialDarkBuilding(b){ return !!b && ["cinema0","club0","bank0"].includes(b.cls); }
-  function hasPower(b){ return !!(b && b.mod && b.mod.generator && b.mod.fuel > 0); }
   function isJunkyard(b){ return !!b && b.cls === "junkyard0"; }
   function normalizePlayerLevel(){
     const p=gameState.player;
@@ -3246,11 +3312,10 @@ renderAll();
     ransackBefore();
     if(p.isZombie&&!wasRuined&&(b.mod.ransacks||0)>before){gainXP(1);addLog('You gain 1 XP for ransacking the building.','heal');}
     if(b.mod.ruined&&!Number.isFinite(b.mod.ruinedAtDay))b.mod.ruinedAtDay=dayNow();
-    persist();
+    saveMasterStore();
   };
   // Record the in-game day when any building first becomes ruined, including
   // ruins caused by other game systems.
-  const repairOld=window.repairBuildingHere;
   window.repairBuildingHere=function(){
     const p=gameState.player,b=getBlockState(p.x,p.y);
     if(!Number.isFinite(b.mod.ruinedAtDay) && b.mod.ruined)b.mod.ruinedAtDay=dayNow();
@@ -3260,7 +3325,7 @@ renderAll();
     if(!hasSkill('construction')){addLog('You need Construction to repair anything.','sys');renderAll();return;}
     if(isSpecialDarkBuilding(b)&&!hasPower(b)){addLog('This ruined building is too dark to repair. It must have a fueled generator first.','sys');renderAll();return;}
     const i=p.inventory.findIndex(x=>x.name==='Toolbox');if(i<0){addLog('You need a Toolbox to repair this building.','sys');renderAll();return;}
-    if(p.ap<cost){addLog('Repairing this building requires '+cost+' AP because it has been ruined for '+days+' in-game day(s).','sys');renderAll();return;}
+    if(!gameState.settings.infiniteAP && p.ap<cost){addLog('Repairing this building requires '+cost+' AP because it has been ruined for '+days+' in-game day(s).','sys');renderAll();return;}
     if(!spendAP(cost))return;
     p.inventory.splice(i,1);b.mod.ruined=false;b.mod.ransacks=0;b.mod.barricade=0;delete b.mod.ruinedAtDay;
     gainXP(1);addLog('You repair the building with your Toolbox ('+cost+' AP). (+1 XP)','heal');advanceWorldTurn(1,true);renderAll();
@@ -3275,20 +3340,20 @@ renderAll();
     const st=ensureStats(p);
     if(before.faction==='human'&&n.faction==='zombie'&&n.prone)st.survivorsKilled++;
     else if(before.faction==='zombie'&&!before.prone&&n.prone)st.zombiesKilled++;
-    persist();
+    saveMasterStore();
   };
   const oldUseItem=window.useItem;
   window.useItem=function(idx,target){
     const p=gameState.player,it=p.inventory[idx],z=it&&it.name==='Revivification Syringe'?(target&&target!=='self'?gameState.npcs.find(n=>n.id===target):gameState.npcs.find(n=>n.x===p.x&&n.y===p.y&&n.inside===p.inside&&n.faction==='zombie')):null;
     const wasZombie=!!(z&&z.faction==='zombie');
     oldUseItem(idx,target);
-    if(wasZombie&&z.faction==='human'){ensureStats(p).revivesGiven++;persist();}
+    if(wasZombie&&z.faction==='human'){ensureStats(p).revivesGiven++;saveMasterStore();}
   };
   const oldAdvance=advanceWorldTurn;
   advanceWorldTurn=function(ticks=1,silent=false){
     const p=gameState.player,wasProne=!!p.prone;
     oldAdvance(ticks,silent);
-    if(!wasProne&&p.prone){ensureStats(p).deaths++;if(p.startedAsZombie&&p.firstDied===undefined)p.firstDied='during the early outbreaks';persist();}
+    if(!wasProne&&p.prone){ensureStats(p).deaths++;if(p.startedAsZombie&&p.firstDied===undefined)p.firstDied='during the early outbreaks';saveMasterStore();}
   };
 
   // Character name in the status sentence uses the classic #f99 pink.
@@ -3336,12 +3401,14 @@ renderAll();
     prevFinalRender();
     const p=gameState.player,b=getBlockState(p.x,p.y),box=document.getElementById('actions-box');
     if(box&&p.inside&&!p.isZombie&&b.mod.ruined&&b.cls!=='junkyard0'&&hasSkill('construction')&&p.inventory.some(i=>i.name==='Toolbox')){
-      if(!Number.isFinite(b.mod.ruinedAtDay))b.mod.ruinedAtDay=dayNow();
+      if(!Number.isFinite(b.mod.ruinedAtDay)){
+        b.mod.ruinedAtDay=dayNow();
+        saveMasterStore();
+      }
       const days=Math.max(0,dayNow()-b.mod.ruinedAtDay),cost=days+1;
       const btn=Array.from(box.querySelectorAll('button')).find(x=>x.textContent.includes('Repair building'));
       if(btn)btn.textContent='Repair building ('+cost+' AP, ruined '+days+' day'+(days===1?'':'s')+')';
     }
-    persist();
   };
   renderAll();
 })();
@@ -3399,7 +3466,7 @@ renderAll();
     const st=ensure(p);
     if(before.faction==='human'&&n.faction==='zombie'&&n.prone){st.survivorsKilled++;st[wasZombie?'survivorsKilledAsZombie':'survivorsKilledAsSurvivor']++;}
     else if(before.faction==='zombie'&&!before.prone&&n.prone){st.zombiesKilled++;st[wasZombie?'zombiesKilledAsZombie':'zombiesKilledAsSurvivor']++;}
-    persist();
+    saveMasterStore();
   };
   const oldProf=inspectPlayerProfile;
   inspectPlayerProfile=function(){
@@ -3946,7 +4013,7 @@ renderAll();
     const p=player();p.autoDiscardItems=Array.isArray(p.autoDiscardItems)?p.autoDiscardItems:[];
     p.autoDiscardItems=p.autoDiscardItems.filter(x=>x!==name);
     if(checked)p.autoDiscardItems.push(name);
-    if(typeof persist==='function')persist();
+    saveMasterStore();
   };
   const searchBeforeDiscard=searchArea;
   searchArea=function(){
@@ -4016,7 +4083,6 @@ renderAll();
           (powered?'<div style="display:flex;gap:3px;margin-top:3px"><input type="text" id="radio-input" placeholder="Broadcast..." style="flex:1" onkeydown="if(event.key===\'Enter\')broadcastRadio()"><button onclick="broadcastRadio()">Tx</button></div>':'<div><small>Install and fuel a generator here to broadcast.</small></div>');
       }else if(!p.inside){radio.innerHTML='';}
     }
-    if(typeof persist==='function')persist();
   };
   renderAll();
 })();
