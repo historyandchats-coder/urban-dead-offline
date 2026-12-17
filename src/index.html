@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Urban Dead - Offline Malton Simulation</title>
+<link rel="stylesheet" href="styles/game.css">
+<link rel="stylesheet" href="styles/overrides.css">
+</head>
+<body>
+
+<table id="ud-layout">
+  <tbody>
+    <tr>
+      <!-- LEFT PANE: 3x3 City Grid, Safehouse, Status, Navigation Links -->
+      <td class="cp">
+        <table class="c" cellspacing="0">
+          <tbody>
+            <tr>
+              <td colspan="3" class="sb" id="suburb-banner">Yagoton</td>
+            </tr>
+            <tbody id="city-grid-body"></tbody>
+          </tbody>
+        </table>
+
+        <div class="gthome" id="safehouse-bar">
+          No safehouse set.
+        </div>
+
+        <div class="gt" id="status-box"></div>
+
+        <p style="margin:6px 0;">
+          <a class="y" onclick="openModal('modal-skills')">Buy skills (<span id="nav-xp">0</span> XP)</a>
+          <a class="y" onclick="openModal('modal-profile')">Profile</a>
+          <a class="y" onclick="openModal('modal-contacts')">Contacts</a>
+          <a class="y" onclick="openModal('modal-map')">Malton Map</a>
+        </p>
+        <p style="margin:6px 0;">
+          <a class="y" onclick="openModal('modal-saves')">Save Slots [<span id="nav-slot">Slot 1</span>]</a>
+          <a class="y" onclick="openModal('modal-settings')">Settings</a>
+          <a class="y" onclick="instantRefillAP()">Refill AP (50)</a>
+          <a class="y" id="btn-revive-me" onclick="instantRevive()" style="display:none;">Revive Me</a>
+        </p>
+
+        <div class="gt" style="font-size:11px;">
+          <b>Offline World Controls:</b><br>
+          <div style="margin-top:4px;">
+            <button onclick="advanceWorldTurn(1)">Pass 1 Turn</button>
+            <button onclick="advanceWorldTurn(5)">Pass 5 Turns</button>
+          </div>
+          <div style="margin-top:5px;">
+            Coords: <b id="lbl-coords">[43, 16]</b> | Turn: <b id="lbl-tick">1</b>
+          </div>
+          <div id="radio-box" style="margin-top:6px; padding-top:5px; border-top:1px solid #565;"></div>
+        </div>
+      </td>
+
+      <!-- RIGHT PANE: Location Description, Log, Actions, Inventory -->
+      <td class="gp">
+        <div class="gt" id="desc-box"></div>
+
+        <p style="margin:8px 0 4px 0;"><b>Since your last turn:</b> <button onclick="clearLog()" style="font-size:10px; padding:1px 4px;">Clear</button></p>
+        <ul class="ud-log" id="event-log"></ul>
+
+        <p style="margin:8px 0 4px 0;"><b>Possible actions:</b></p>
+        <div id="actions-box"></div>
+
+        <p style="margin:12px 0 4px 0;"><b>Inventory (click to use):</b></p>
+        <p style="margin:0 0 4px 0; font-size:12px;" id="enc-line">You are 0% encumbered.</p>
+        <div id="inv-box" class="inv-wrap"></div>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- MODAL: SKILLS -->
+<div id="modal-skills" class="modal-bg">
+  <div class="modal-card">
+    <div class="modal-top">
+      <h3>Skills &amp; XP Advancement — Available XP: <span id="skill-modal-xp">0</span></h3>
+      <button onclick="closeModals()">Close</button>
+    </div>
+    <p style="margin-top:0; font-size:12px;">
+      In-class skills cost <b>75 XP</b>, out-of-class skills cost <b>150 XP</b>, Civilian skills cost <b>100 XP</b>, Zombie Hunter skills (Level 10+) cost <b>100 XP</b>, and Zombie skills (purchasable while dead) cost <b>100 XP</b>.
+    </p>
+    <div id="skills-grid" class="skills-cols"></div>
+  </div>
+</div>
+
+<!-- MODAL: PROFILE -->
+<div id="modal-profile" class="modal-bg">
+  <div class="modal-card">
+    <div class="modal-top">
+      <h3 id="prof-title">Character Profile</h3>
+      <button onclick="closeModals()">Close</button>
+    </div>
+    <div id="prof-body"></div>
+  </div>
+</div>
+
+<!-- MODAL: MALTON MAP -->
+<div id="modal-map" class="modal-bg">
+  <div class="modal-card">
+    <div class="modal-top">
+      <h3>The City of Malton (All 100 Suburbs — 10,000 Authentic Blocks)</h3>
+      <button onclick="closeModals()">Close</button>
+    </div>
+    <div id="malton-grid"></div>
+    <div id="map-detail" class="gt" style="margin-top:8px;"></div>
+  </div>
+</div>
+
+<!-- MODAL: CONTACTS -->
+<div id="modal-contacts" class="modal-bg">
+  <div class="modal-card">
+    <div class="modal-top">
+      <h3>Contacts List</h3>
+      <button onclick="closeModals()">Close</button>
+    </div>
+    <div id="contacts-body"></div>
+  </div>
+</div>
+
+<!-- MODAL: SAVE SLOTS -->
+<div id="modal-saves" class="modal-bg">
+  <div class="modal-card">
+    <div class="modal-top">
+      <h3>Isolated Save Slots &amp; Portable Character Files</h3>
+      <button onclick="closeModals()">Close</button>
+    </div>
+    <p style="margin-top:0; font-size:12px;">
+      Create unlimited independent character slots. Switch, delete, or back up each character as a portable JSON file. Imports create a new slot by default.
+    </p>
+    <div id="slots-list"></div>
+    <hr style="border-color:#454;">
+    <h4 style="margin:6px 0; color:#efe;">Create New Character (Creates a Separate Slot)</h4>
+    <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
+      <input type="text" id="nc-name" value="" maxlength="40" placeholder="Character Name (optional)">
+      <select id="nc-class">
+        <option value="Private">Military: Private (Pistol, 2 Clips, Basic Firearms)</option>
+        <option value="Medic">Military: Medic (Pistol, FAK, First Aid)</option>
+        <option value="Scout">Military: Scout (Flare Gun, Free Running)</option>
+        <option value="Doctor">Science: Doctor (2x FAK, First Aid, Diagnosis)</option>
+        <option value="Lab Tech">Science: NecroTech Lab Tech (Revivification Syringe, NecroTech)</option>
+        <option value="Cop">Civilian: Cop (Pistol, Flak Jacket, Basic Firearms)</option>
+        <option value="Firefighter">Civilian: Firefighter (Fire Axe, Hand-to-Hand Combat)</option>
+        <option value="Consumer">Civilian: Consumer (Mobile Phone, Shopping)</option>
+        <option value="Zombie">Undead: Corpse (Starts as Zombie, Vigour Mortis)</option>
+      </select>
+      <select id="nc-suburb"><option value="random">Random starting suburb</option></select>
+      <button onclick="createNewCharInSlot()">Create Character</button>
+    </div>
+    <hr style="border-color:#454;">
+    <h4 style="margin:6px 0; color:#efe;">Export / Import Save File (.json)</h4>
+    <div style="margin-bottom:5px;">
+      <button onclick="exportSaveJSON()">Download Slot (.json)</button>
+      <button onclick="copySaveString()">Copy Save String</button>
+      <button onclick="importSaveString()">Import Pasted JSON</button> <label style="font-size:12px;">or choose backup file <input type="file" id="import-json-file" accept=".json,application/json" onchange="importSaveFile(event)"></label>
+    </div>
+    <textarea id="save-text" rows="3" style="width:100%;" placeholder="Paste exported JSON string here..."></textarea>
+  </div>
+</div>
+
+<!-- MODAL: SETTINGS -->
+<div id="modal-settings" class="modal-bg">
+  <div class="modal-card">
+    <div class="modal-top">
+      <h3>Settings &amp; Sandbox Options</h3>
+      <button onclick="closeModals()">Close</button>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:7px;">
+      <label><input type="checkbox" id="set-autotick" onchange="setOpt('autoTick', this.checked)"> <b>Automatic World Simulation:</b> AI Survivors &amp; Zombies act automatically every 12 seconds (turns can also be advanced manually)</label>
+      <label><input type="checkbox" id="set-infap" onchange="setOpt('infiniteAP', this.checked)"> <b>Unlimited AP Mode:</b> Actions cost 0 AP</label>
+      <label><input type="checkbox" id="set-fasttravel" onchange="setOpt('fastTravel', this.checked)"> <b>Map Fast-Travel:</b> Teleport to any suburb or coordinate from the Malton Map</label>
+      <label><input type="checkbox" id="set-coords" onchange="setOpt('showCoords', this.checked)"> <b>Show Coordinates &amp; Barricade Codes on 3x3 Grid</b></label>
+      <hr style="border-color:#454; width:100%;">
+      <div style="display:flex; flex-wrap:wrap; gap:5px;">
+        <button onclick="instantRefillAP(); closeModals();">Refill AP (50)</button>
+        <button onclick="instantRevive(); closeModals();">Instant Revive &amp; Full Heal</button>
+        <button onclick="grantBonusXP(500)">Grant +500 XP</button>
+        <button onclick="spawnSupplyDrop()">Spawn Supply Drop Here</button>
+        <button onclick="spawnAlliesHere()">Call 3 AI Survivors Here</button>
+        <button onclick="spawnHordeHere()">Attract 5 Zombies Here</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="scripts/map-data.js"></script>
+<script src="scripts/rules-data.js"></script>
+<script src="scripts/game-state.js"></script>
+<script src="scripts/player-actions.js"></script>
+<script src="scripts/world-turns.js"></script>
+<script src="scripts/sandbox-actions.js"></script>
+<script src="scripts/interface.js"></script>
+<script src="scripts/features/save-slots.js"></script>
+<script src="scripts/features/building-visibility.js"></script>
+<script src="scripts/features/combat-and-radio.js"></script>
+<script src="scripts/features/skill-tree-and-fences.js"></script>
+<script src="scripts/features/doorless-sites-and-loot.js"></script>
+<script src="scripts/features/barricades-and-repairs.js"></script>
+<script src="scripts/features/barricade-levels.js"></script>
+<script src="scripts/features/profile-actions.js"></script>
+<script src="scripts/features/profile-navigation.js"></script>
+<script src="scripts/features/free-running-and-jumping.js"></script>
+<script src="scripts/features/zombie-senses.js"></script>
+<script src="scripts/features/safehouse.js"></script>
+<script src="scripts/features/equipment-and-discard.js"></script>
+<script src="scripts/features/construction-and-loadouts.js"></script>
+<script src="scripts/features/flares-and-movement.js"></script>
+<script src="scripts/features/indoor-occupants.js"></script>
+<script src="scripts/features/combat-and-npc-profiles.js"></script>
+<script src="scripts/features/barricaded-movement.js"></script>
+<script src="scripts/features/inventory-and-city-rules.js"></script>
+<script src="scripts/features/settings-and-stats.js"></script>
+<script src="scripts/features/startup.js"></script>
+
+</body>
+</html>

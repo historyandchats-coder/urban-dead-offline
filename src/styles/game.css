@@ -1,0 +1,398 @@
+  :root {
+    --streets-gif: url("data:image/gif;base64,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");
+  }
+
+  /* AUTHENTIC URBAN DEAD / WORLDWIDE DEAD CLASSIC CSS */
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    background: #232;
+    color: #bcb;
+    font-family: "Trebuchet MS", Verdana, Arial, Helvetica, sans-serif;
+    font-size: 13px;
+    margin: 6px;
+    padding: 0;
+    line-height: 1.4;
+  }
+
+  /* Classic #f99 Pink Links & Character Names */
+  a, .ud-link, .name-human, .name-zombie, .name-dead {
+    color: #f99;
+    text-decoration: none;
+    cursor: pointer;
+    font-weight: bold;
+  }
+  a:hover, .ud-link:hover, .name-human:hover, .name-zombie:hover, .name-dead:hover {
+    text-decoration: underline;
+  }
+
+  /* Classic White Buttons with #c00 Red Text (input.m / input.md / input.ml) */
+  button, .ud-btn, input[type="button"], input[type="submit"] {
+    color: #c00;
+    background: #fff;
+    padding: 2px 6px;
+    margin: 1px 2px 1px 0;
+    font-family: "Trebuchet MS", Verdana, Arial, Helvetica, sans-serif;
+    font-size: 11px;
+    font-weight: bold;
+    border-width: 2px;
+    border-style: outset;
+    border-color: #eee #666 #666 #eee;
+    cursor: pointer;
+  }
+  button:hover, .ud-btn:hover {
+    background: #ff9;
+    color: #c00;
+  }
+  button:disabled {
+    background: #ddd;
+    color: #999;
+    cursor: not-allowed;
+  }
+
+  /* Classic Top Link Pills (a.y) */
+  .y {
+    font-size: 11px;
+    background: #565;
+    color: #f99 !important;
+    padding: 3px 6px;
+    border: 1px #565 outset;
+    display: inline-block;
+    margin: 1px 2px 1px 0;
+    text-decoration: none;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .y:hover {
+    background: #676;
+    text-decoration: underline;
+  }
+
+  select, input[type="text"], textarea {
+    background: #232;
+    color: #efe;
+    border: 1px solid #454;
+    padding: 2px 4px;
+    font-family: "Trebuchet MS", Verdana, Arial, Helvetica, sans-serif;
+    font-size: 12px;
+  }
+
+  /* Main Two-Column Table Layout matching UD Classic (td.cp left 300px, td.gp right) */
+  #ud-layout {
+    width: 100%;
+    max-width: 1160px;
+    margin: 0 auto;
+    border-collapse: separate;
+    border-spacing: 6px;
+  }
+  td.cp {
+    vertical-align: top;
+    width: 306px;
+  }
+  td.gp {
+    background: #565;
+    padding: 14px 16px;
+    vertical-align: top;
+    border: 4px solid #454;
+    color: #bcb;
+  }
+
+  /* Classic Panels (.gt, .gthome, .sb) */
+  .gt {
+    background: #676;
+    padding: 8px 10px;
+    border: 2px solid #565;
+    margin-bottom: 8px;
+    color: #bcb;
+  }
+  .gt b {
+    color: #efe;
+  }
+  .gthome {
+    background: #565;
+    padding: 3px 6px;
+    margin: 0 0 6px 0;
+    border: 1px solid #454;
+    font-size: 11px;
+    text-align: right;
+    color: #bcb;
+  }
+
+  /* 3x3 City Grid (table.c, td.sb, td.b) */
+  table.c {
+    background: #666;
+    border-spacing: 0px;
+    text-align: center;
+    color: #000;
+    width: 300px;
+    padding: 0px;
+    margin: 0px;
+    border: 2px solid #444;
+  }
+  td.sb {
+    color: #ddd;
+    background: #888;
+    font-weight: bold;
+    border-bottom: 2px solid #444;
+    padding: 3px;
+    font-size: 13px;
+    letter-spacing: 0.5px;
+  }
+  td.b {
+    height: 100px;
+    width: 100px;
+    padding: 3px;
+    margin: 0px;
+    vertical-align: middle;
+    cursor: pointer;
+    user-select: none;
+  }
+  td.b:hover {
+    outline: 2px solid #ff9;
+    z-index: 2;
+  }
+  td.b.here {
+    outline: 2px solid #c00;
+  }
+
+  /* Grid Block Button Styles (matching input.ml / input.md) */
+  .grid-btn-enter {
+    color: #c00;
+    background: #ff9;
+    padding: 2px 3px;
+    margin: 0 0 3px 0;
+    font-size: 11px;
+    font-weight: bold;
+    border: 2px outset #eee;
+    display: inline-block;
+    max-width: 92px;
+    line-height: 1.15;
+  }
+  .grid-btn-move {
+    color: #c00;
+    background: #ddd;
+    padding: 2px 3px;
+    margin: 0 0 3px 0;
+    font-size: 11px;
+    font-weight: bold;
+    border: 2px outset #eee;
+    display: inline-block;
+    max-width: 92px;
+    line-height: 1.15;
+  }
+  .grid-btn-here {
+    color: #c00;
+    background: #fff;
+    padding: 2px 3px;
+    margin: 0 0 3px 0;
+    font-size: 11px;
+    font-weight: bold;
+    border: 2px outset #eee;
+    display: inline-block;
+    max-width: 92px;
+    line-height: 1.15;
+  }
+
+  /* Character Tags inside 3x3 Grid (.f1, .f2, .f3) */
+  .f1 { font-size: 10px; text-decoration: none; background: #efe; color: #000 !important; border: 1px solid #000; padding: 1px 3px; display: inline-block; margin: 1px; }
+  .f2 { font-size: 10px; text-decoration: none; background: #eef; color: #000 !important; border: 1px solid #000; padding: 1px 3px; display: inline-block; margin: 1px; }
+  .f3 { font-size: 10px; text-decoration: none; background: #fee; color: #900 !important; border: 1px solid #000; padding: 1px 3px; display: inline-block; margin: 1px; }
+  .grid-sub { font-size: 9px; color: #111; font-weight: bold; margin-top: 2px; }
+
+  /* EXACT AUTHENTIC URBAN DEAD BLOCK COLORS FROM urbandead.css & SingleFile HTML */
+  .street0    { background-color: #fee; background-image: var(--streets-gif); background-position: top left; background-repeat: no-repeat; color: #000; }
+  .park0      { background-color: #99cc99; border: 4px solid #dddddd; color: #000; }
+  .wasteland0 { background-color: #776655; color: #000; }
+  .junkyard0  { background-color: #776655; border: 2px dotted #dddddd; color: #000; }
+  .cemetary0  { background-color: #99cc99; color: #000; }
+  .building0  { background-color: #aaaadd; border: 4px solid #666666; color: #000; }
+  .building1  { background-color: #aaaadd; border: 4px solid #666666; color: #ff0000; }
+  .towers0    { background-color: #eeeeee; border: 2px solid #666666; color: #000; }
+  .hospital0  { background-color: #ff9999; border: 4px solid #666666; color: #000; }
+  .police0    { background-color: #ddddff; border: 4px solid #0000ff; color: #000; }
+  .fire0      { background-color: #ffdddd; border: 4px solid #ff0000; color: #000; }
+  .mall0      { background-color: #eeeeff; border: 3px solid #666666; color: #000; }
+  .church0    { background-color: #ffffff; border: 6px solid #666666; color: #000; }
+  .cathedral0 { background-color: #ffffff; border: 6px solid #444444; color: #000; }
+  .club0      { background-color: #cc99cc; border: 2px solid #666666; color: #000; }
+  .arms0      { background-color: #887766; border: 2px solid #444444; color: #000; }
+  .bank0      { background-color: #ddeedd; border: 3px solid #666666; color: #000; }
+  .library0   { background-color: #eeeeee; border: 4px solid #99cc99; color: #000; }
+  .museum0    { background-color: #889988; border: 4px solid #99cc99; color: #000; }
+  .school0    { background-color: #889999; border: 3px solid #666666; color: #000; }
+  .autoshop0  { background-color: #cccccc; border: 4px solid #666666; color: #000; }
+  .factory0   { background-color: #aaaaaa; border: 2px solid #666666; color: #000; }
+  .warehouse0 { background-color: #998877; border: 2px solid #666666; color: #000; }
+  .hotel0     { background-color: #cc9944; border: 2px solid #666666; color: #000; }
+  .cinema0    { background-color: #dddddd; border: 4px solid #666666; color: #000; }
+  .fort0      { background-color: #998877; border: 4px solid #444444; color: #000; }
+  .armoury0   { background-color: #888888; border: 4px solid #444444; color: #000; }
+  .zoo0       { background-color: #996655; color: #000; }
+  .zoo1       { background-color: #996655; border: 2px dotted #dddddd; color: #000; }
+  .stadium0   { background-color: #99cc99; border: 4px solid #776655; color: #000; }
+  .mansion0   { background-color: #eeeeee; border: 3px solid #666666; color: #000; }
+  .power0     { background-color: #aaaaaa; border: 2px solid #666666; color: #000; }
+  .railway0   { background-color: #888888; border: 2px solid #444444; color: #000; }
+  .carpark0   { background-color: #666666; color: #eee; }
+  .monument0  { background-color: #666666; color: #eee; }
+  .ruined     { background-color: #554444 !important; color: #ebb !important; }
+
+  /* Log List matching UD ul / i.ls */
+  ul.ud-log {
+    margin: 4px 0 10px 0;
+    padding-left: 20px;
+    max-height: 210px;
+    overflow-y: auto;
+  }
+  ul.ud-log li {
+    margin-bottom: 3px;
+  }
+  i.ls {
+    font-size: 11px;
+    color: #9a9;
+  }
+  .l-combat { color: #faa; }
+  .l-heal   { color: #bfb; }
+  .l-speech { color: #ffd; }
+  .l-radio  { color: #bdf; }
+  .l-sys    { color: #cde; font-style: italic; }
+
+  .hl-good { color: #bfb; font-weight: bold; }
+  .hl-warn { color: #f99; font-weight: bold; }
+
+  /* Action Bar Forms matching form.a */
+  .action-row {
+    margin: 4px 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* Inventory Wrap */
+  .inv-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .inv-chip {
+    background: #676;
+    border: 1px solid #454;
+    padding: 2px 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* Modals */
+  .modal-bg {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 30, 20, 0.85);
+    z-index: 999;
+    overflow-y: auto;
+    padding: 16px 8px;
+  }
+  .modal-card {
+    background: #565;
+    border: 4px solid #454;
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 14px;
+    color: #bcb;
+  }
+  .modal-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #454;
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+  }
+  .modal-top h3 {
+    margin: 0;
+    font-size: 15px;
+    color: #efe;
+  }
+
+  /* Skills Grid */
+  .skills-cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 8px;
+  }
+  .skill-group {
+    background: #676;
+    border: 2px solid #454;
+    padding: 8px;
+  }
+  .skill-group h4 {
+    margin: 0 0 6px 0;
+    color: #efe;
+    border-bottom: 1px solid #454;
+    padding-bottom: 2px;
+  }
+  .skill-item {
+    padding: 4px 0;
+    border-bottom: 1px dotted #454;
+    font-size: 12px;
+  }
+
+  /* 100 Suburb Malton Map */
+  #malton-grid {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 2px;
+    background: #454;
+    border: 2px solid #454;
+  }
+  .sub-cell {
+    background: #676;
+    color: #f99;
+    font-weight: bold;
+    font-size: 10px;
+    padding: 6px 2px;
+    text-align: center;
+    cursor: pointer;
+  }
+  .sub-cell:hover {
+    background: #787;
+    text-decoration: underline;
+  }
+  .sub-cell.cur-sub {
+    background: #898;
+    color: #ff9;
+    outline: 2px solid #c00;
+  }
+
+  /* Save Slots */
+  .slot-box {
+    background: #676;
+    border: 2px solid #454;
+    padding: 6px 8px;
+    margin-bottom: 5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .slot-box.cur-slot {
+    border-color: #ff9;
+    background: #787;
+  }
+
+  @media (max-width: 720px) {
+    #ud-layout, #ud-layout tbody, #ud-layout tr, td.cp, td.gp {
+      display: block;
+      width: 100%;
+    }
+    table.c {
+      margin: 0 auto;
+    }
+  }
+
+  @media (max-width: 720px) { button, .y, td.b { touch-action: manipulation; } td.b { min-height: 92px; } .modal-card { padding: 10px; } }

@@ -1,0 +1,212 @@
+{
+  "activeSlotId": "slot_1",
+  "slots": {
+    "slot_1": {
+      "slotLabel": "Archived Scout",
+      "worldTick": 251,
+      "settings": {
+        "autoTick": false,
+        "infiniteAP": false,
+        "fastTravel": true,
+        "showCoords": true,
+        "npcStartLevel": 1,
+        "npcLevelsInitialized": true,
+        "npcLastLevelTick": 240,
+        "autoTickDefaultApplied": true,
+        "autoTickInterval": 18000
+      },
+      "player": {
+        "name": "Archived Scout",
+        "charClass": "Scout",
+        "group": "",
+        "bio": "Operating out of the Whatmore Building [NT] in Yagoton.",
+        "x": 43,
+        "y": 16,
+        "inside": true,
+        "isZombie": false,
+        "prone": false,
+        "headshot": false,
+        "infected": false,
+        "hp": 37,
+        "maxHp": 50,
+        "ap": 31,
+        "maxAp": 50,
+        "xp": 240,
+        "totalXp": 150,
+        "level": 2,
+        "skills": [
+          "free_running"
+        ],
+        "inventory": [
+          {
+            "name": "Pistol",
+            "ammo": 3
+          },
+          {
+            "name": "First Aid Kit"
+          }
+        ],
+        "radioFreq": 27.45,
+        "safehouse": {
+          "x": 44,
+          "y": 10,
+          "name": "Bale Mall"
+        },
+        "contacts": {},
+        "stats": {
+          "survivorsKilled": 0,
+          "zombiesKilled": 2,
+          "deaths": 1,
+          "revivesGiven": 1
+        },
+        "autoDiscardItems": [
+          "Spray Can"
+        ]
+      },
+      "blockMods": {
+        "43,16": {
+          "barricade": 8,
+          "ruined": false,
+          "generator": true,
+          "fuel": 2,
+          "lastFuelDay": 5,
+          "transceiver": false,
+          "graffiti": "",
+          "bodies": 0,
+          "_barricadeScaleV2": true
+        }
+      },
+      "npcs": [
+        {
+          "id": "npc_1",
+          "name": "Marcus Vance",
+          "faction": "human",
+          "role": "Medic",
+          "behavior": "healer",
+          "weapon": "Pistol",
+          "bio": "ER nurse patrolling Yagoton safehouses with First Aid Kits.",
+          "x": 43,
+          "y": 16,
+          "inside": true,
+          "hp": 50,
+          "maxHp": 50,
+          "infected": false,
+          "level": 4,
+          "_lastTravelTick": 251
+        }
+      ],
+      "logs": [
+        {
+          "tick": 251,
+          "type": "sys",
+          "text": "Save from the pre-split build."
+        }
+      ],
+      "barricadeScaleV2": true
+    },
+    "slot_2": {
+      "slotLabel": "Archived Medic",
+      "worldTick": 39,
+      "settings": {
+        "autoTick": false,
+        "infiniteAP": true,
+        "fastTravel": true,
+        "showCoords": true,
+        "npcStartLevel": 1,
+        "npcLevelsInitialized": true,
+        "npcLastLevelTick": 20,
+        "autoTickDefaultApplied": true,
+        "autoTickInterval": 18000
+      },
+      "player": {
+        "name": "Archived Medic",
+        "charClass": "Medic",
+        "group": "",
+        "bio": "Operating out of the Whatmore Building [NT] in Yagoton.",
+        "x": 44,
+        "y": 10,
+        "inside": true,
+        "isZombie": false,
+        "prone": false,
+        "headshot": false,
+        "infected": false,
+        "hp": 37,
+        "maxHp": 50,
+        "ap": 31,
+        "maxAp": 50,
+        "xp": 91,
+        "totalXp": 150,
+        "level": 2,
+        "skills": [
+          "first_aid",
+          "basic_firearms"
+        ],
+        "inventory": [
+          {
+            "name": "Pistol",
+            "ammo": 3
+          },
+          {
+            "name": "First Aid Kit"
+          }
+        ],
+        "radioFreq": 27.45,
+        "safehouse": {
+          "x": 44,
+          "y": 10,
+          "name": "Bale Mall"
+        },
+        "contacts": {},
+        "stats": {
+          "survivorsKilled": 0,
+          "zombiesKilled": 2,
+          "deaths": 1,
+          "revivesGiven": 1
+        },
+        "autoDiscardItems": [
+          "Spray Can"
+        ]
+      },
+      "blockMods": {
+        "44,10": {
+          "barricade": 8,
+          "ruined": false,
+          "generator": true,
+          "fuel": 2,
+          "lastFuelDay": 0,
+          "transceiver": false,
+          "graffiti": "",
+          "bodies": 0,
+          "_barricadeScaleV2": true
+        }
+      },
+      "npcs": [
+        {
+          "id": "npc_1",
+          "name": "Marcus Vance",
+          "faction": "human",
+          "role": "Medic",
+          "behavior": "healer",
+          "weapon": "Pistol",
+          "bio": "ER nurse patrolling Yagoton safehouses with First Aid Kits.",
+          "x": 43,
+          "y": 16,
+          "inside": true,
+          "hp": 50,
+          "maxHp": 50,
+          "infected": false,
+          "level": 4,
+          "_lastTravelTick": 39
+        }
+      ],
+      "logs": [
+        {
+          "tick": 39,
+          "type": "sys",
+          "text": "Save from the pre-split build."
+        }
+      ],
+      "barricadeScaleV2": true
+    }
+  }
+}

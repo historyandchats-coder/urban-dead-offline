@@ -25,6 +25,14 @@ Created with AI assistance (using **Gemini** and **ChatGPT**) to iterate on the 
 ### Important Save Backup Tip
 * Local save slots rely on browser storage tied to the local file. Use the in-game **JSON export** feature regularly to keep a backup file—especially before clearing browser data, switching browsers/devices, or downloading an updated version of the `.html` file. You can restore your progress anytime via **JSON import**.
 
+### Building and testing
+
+Edit the markup in `src/index.html`, JavaScript in `src/scripts/`, and CSS in `src/styles/`. The script tags in `src/index.html` define the load order. The feature scripts build on the functions established by the scripts above them.
+
+With Node.js 22 or newer, run `node scripts/build.cjs` to regenerate `urban-dead-offline.html`. Commit the regenerated HTML with your source changes so players can keep downloading a single file.
+
+Run `node scripts/build.cjs --check` to check that the download matches the source. Run `node --test tests/offline.test.cjs` to test the download in headless Chromium. Set `CHROME_PATH` if the test runner cannot find your browser.
+
 ## Known Quirks, Bugs & Updates
 Because this was built with AI assistance and is still an active work in progress, it isn't perfect—expect rough edges, balance quirks, or glitches. Treat it as a fun sandbox to experiment in rather than a finished replacement.
 

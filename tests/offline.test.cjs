@@ -1,13 +1,14 @@
 // Run with Node.js 22+ and Chromium: node --test tests/offline.test.cjs
 // Set CHROME_PATH if the browser executable is elsewhere.
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { existsSync, mkdtempSync, realpathSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { dirname, join } = require('node:path');
 const { test } = require('node:test');
 const { pathToFileURL } = require('node:url');
+const preSplitSaves = require('./fixtures/pre-split-saves.json');
 
 const gameUrl = pathToFileURL(join(__dirname, '..', 'urban-dead-offline.html')).href;
 const chromeByPlatform = {
@@ -114,9 +115,9 @@ async function openGame(t) {
   return {
     exceptions,
     reload: () => load('Page.reload'),
-    async run(fn) {
+    async run(fn, input) {
       const { result, exceptionDetails } = await send('Runtime.evaluate', {
-        expression: '(' + fn.toString() + ')()',
+        expression: '(' + fn.toString() + ')(' + (JSON.stringify(input) ?? '') + ')',
         returnByValue: true,
         awaitPromise: true
       });
@@ -126,14 +127,32 @@ async function openGame(t) {
   };
 }
 
+test('the downloadable HTML matches the source files', () => {
+  execFileSync(process.execPath, [join(__dirname, '..', 'scripts', 'build.cjs'), '--check']);
+});
+
 test('single-file game regressions', { timeout: 30000 }, async t => {
   const game = await openGame(t);
 
   await t.test('startup renders the active character without script errors', async () => {
-    assert.match(await game.run(() => {
+    const result = await game.run(() => {
       setOpt('autoTick', false);
-      return document.getElementById('status-box').textContent;
-    }), /Survivor 001/);
+      const poweredTile = document.createElement('div');
+      poweredTile.className = 'generator-running';
+      document.body.appendChild(poweredTile);
+      const poweredColor = getComputedStyle(poweredTile).backgroundColor;
+      poweredTile.remove();
+      return {
+        status: document.getElementById('status-box').textContent,
+        externalAssets: document.querySelectorAll('script[src], link[rel="stylesheet"][href]').length,
+        background: getComputedStyle(document.body).backgroundColor,
+        poweredColor
+      };
+    });
+    assert.match(result.status, /Survivor 001/);
+    assert.equal(result.externalAssets, 0);
+    assert.equal(result.background, 'rgb(34, 51, 34)');
+    assert.equal(result.poweredColor, 'rgb(255, 255, 153)');
     assert.deepEqual(game.exceptions, []);
   });
 
@@ -425,6 +444,45 @@ test('single-file game regressions', { timeout: 30000 }, async t => {
     assert.equal(result.batch.shownTick, '503');
     assert.deepEqual([result.batch.renders, result.batch.writes], [1, 1]);
     assert.deepEqual([result.singles.renders, result.singles.writes], [5, 5]);
+    assert.deepEqual(game.exceptions, []);
+  });
+
+  await t.test('save slots from the pre-split download still load, switch, and save', async () => {
+    await game.run(saved => {
+      // Write the fixture under the key used by the previous downloadable HTML.
+      const legacyKey = 'UD_OFFLINE_10K_CLASSIC_V1_' + location.pathname.replace(/[^a-z0-9]/gi, '_');
+      localStorage.setItem(legacyKey, JSON.stringify(saved));
+    }, preSplitSaves);
+    await game.reload();
+    const scout = await game.run(() => ({
+      active: masterStore.activeSlotId,
+      name: gameState.player.name,
+      xp: gameState.player.xp,
+      ammo: gameState.player.inventory[0].ammo,
+      worldTick: gameState.worldTick,
+      fuel: gameState.blockMods['43,16'].fuel,
+      level: gameState.npcs[0].level,
+      deaths: gameState.player.stats.deaths
+    }));
+    assert.deepEqual(scout, {
+      active: 'slot_1', name: 'Archived Scout', xp: 240, ammo: 3, worldTick: 251, fuel: 2, level: 4, deaths: 1
+    });
+
+    await game.run(() => {
+      openModal('modal-saves');
+      const switchButton = Array.from(document.querySelectorAll('#slots-list button'))
+        .find(button => button.getAttribute('onclick')?.startsWith("switchSaveSlot('slot_2'"));
+      switchButton.click();
+      grantBonusXP(10);
+    });
+    await game.reload();
+    assert.deepEqual(await game.run(() => ({
+      active: masterStore.activeSlotId,
+      name: gameState.player.name,
+      xp: gameState.player.xp,
+      infiniteAP: gameState.settings.infiniteAP,
+      scoutXP: masterStore.slots.slot_1.player.xp
+    })), { active: 'slot_2', name: 'Archived Medic', xp: 101, infiniteAP: true, scoutXP: 240 });
     assert.deepEqual(game.exceptions, []);
   });
 });

@@ -1,0 +1,30 @@
+.grid-btn-enter {
+  background: #ddd !important;
+  color: #900 !important;
+}
+
+.generator-running,
+.generator-running .grid-btn-enter {
+  background: #ff9 !important;
+}
+
+.ruined,
+.ruined .grid-btn-enter {
+  background: #554444 !important;
+  color: #ebb !important;
+}
+
+.dark-building {
+  background: #777 !important;
+  color: #222 !important;
+}
+
+.dark-building .grid-btn-enter {
+  background: #666 !important;
+  color: #111 !important;
+}
+
+#status-box a,
+#status-box a b {
+  color: #f99 !important;
+}
